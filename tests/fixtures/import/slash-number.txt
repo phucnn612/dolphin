@@ -1,0 +1,11 @@
+#! questions: 2
+#! options: [2, 2]
+#! answers: [0, 1]
+1/ Nước sôi ở bao nhiêu độ C (áp suất thường)?
+A. 100
+B. 90
+Đáp án: A
+2/ Trái Đất quay quanh?
+A. Mặt Trăng
+B. Mặt Trời
+Đáp án: B

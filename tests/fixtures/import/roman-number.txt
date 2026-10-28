@@ -1,0 +1,15 @@
+#! questions: 3
+#! options: [2, 2, 2]
+#! answers: [0, 1, 1]
+Câu I. Số chẵn là?
+A. 2
+B. 3
+Đáp án: A
+Câu II. Số lẻ là?
+A. 4
+B. 5
+Đáp án: B
+Câu III. Số chia hết cho 3 là?
+A. 4
+B. 9
+Đáp án: B

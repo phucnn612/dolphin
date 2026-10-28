@@ -1,0 +1,7 @@
+#! questions: 1
+#! options: [4]
+#! answers: [2]
+Câu 1. Chọn số nguyên tố.
+A. 4		B. 6
+C. 7		D. 9
+Đáp án: C

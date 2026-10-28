@@ -15,9 +15,12 @@ import { useAuth } from "@/features/auth/hooks/useAuth";
 import { Link } from "react-router-dom";
 import { parseQuestionsFromHtml } from "../parsers/questionParser";
 import { extractTxtToHtml, plainTextToHtml } from "../parsers/txtExtractor";
+import { importProblem, isImportProblem, profileFromFileName } from "../parsers/inputProfile";
+import { extractDocument } from "../services/importApi";
 import QuestionEditorCard, { MoveButtons } from "../components/QuestionEditorCard";
 import { convertQuestionType, getQuestionIssues, TYPE_LABELS, TYPE_OPTIONS, hasOptionList, EMPTY_SHORT_ANSWER, EMPTY_DROPDOWN, normalizeQuestion, describeShortAnswer, dropdownKey } from "../utils/questionEditing";
 import ShortAnswerEditor from "../components/ShortAnswerEditor";
+import { reviewQuestionKinds, stemHasCode, stemToCode, stemToText } from "../utils/codeReview";
 import DropdownEditor from "../components/DropdownEditor";
 import RichTextEditor from "@/shared/components/RichTextEditor";
 import { htmlToPlain, normalizeQuestionExplanation, normalizeExplanation } from "@/shared/utils/richText";
@@ -46,7 +49,8 @@ import {
     Undo2,
     ChevronLeft,
     History,
-    TriangleAlert
+    TriangleAlert,
+    Code2
 } from 'lucide-react';
 
 // Configure PDF.js worker
@@ -225,6 +229,9 @@ export default function TeacherDashboard() {
     const [fileError, setFileError] = useState('');
     const [fileWarning, setFileWarning] = useState('');
     const [fileName, setFileName] = useState('');
+    // A scanned PDF / photo the offline importer cannot read: offered to "Trích xuất bằng AI".
+    const [aiFile, setAiFile] = useState(null);
+    const [isAiExtracting, setIsAiExtracting] = useState(false);
     const [previewQuestions, setPreviewQuestions] = useState([]);
     const [editingPreviewIdx, setEditingPreviewIdx] = useState(null);
     const [editingQuestionIdx, setEditingQuestionIdx] = useState(null);
@@ -237,6 +244,12 @@ export default function TeacherDashboard() {
     // Kiểm tra lỗi từng câu – tính lại chỉ khi danh sách đổi (không phải mỗi lần gõ phím)
     const questionIssues = useMemo(() => questions.map(getQuestionIssues), [questions]);
     const previewIssues = useMemo(() => previewQuestions.map(getQuestionIssues), [previewQuestions]);
+    // Code / maths / "cần xem lại" per preview question: the importer never decides silently.
+    const previewKinds = useMemo(() => previewQuestions.map(reviewQuestionKinds), [previewQuestions]);
+    const previewSummary = useMemo(() => ({
+        issues: previewIssues.filter((x) => x.length > 0).length,
+        ambiguous: previewKinds.filter((k) => k.ambiguous.length > 0).length,
+    }), [previewIssues, previewKinds]);
     const issueCount = useMemo(() => questionIssues.filter((x) => x.length > 0).length, [questionIssues]);
 
     // --- BẢN NHÁP TỰ LƯU (localStorage, theo từng giáo viên) ---
@@ -618,7 +631,7 @@ export default function TeacherDashboard() {
         // AsciiMath → LaTeX now happens inside the parser, outside code blocks only
         const parsed = parseQuestionsFromHtml(plainTextToHtml(importText));
         if (parsed.length === 0) {
-            return alert('Không nhận diện được câu hỏi nào. Vui lòng kiểm tra định dạng.');
+            return alert(importProblem('no-questions').message);
         }
         setPreviewQuestions(parsed);
     };
@@ -637,49 +650,85 @@ export default function TeacherDashboard() {
         setIsFileProcessing(true);
         setPreviewQuestions([]);
         setEditingPreviewIdx(null);
+        setAiFile(null);
 
         try {
             if (file.size > 20 * 1024 * 1024) throw new Error('File vượt 20 MB. Vui lòng chia nhỏ trước khi nhập.');
-            const ext = file.name.split('.').pop().toLowerCase();
+            if (file.size === 0) throw importProblem('empty');
+            // A photo of an exam has no text to read offline: only AI extraction can help.
+            if (/^image\/(?:png|jpeg|webp)$/.test(file.type)) {
+                setAiFile(file);
+                throw new Error('Ảnh chụp đề chỉ đọc được bằng AI. Bấm "Trích xuất bằng AI" bên dưới.');
+            }
+            const ext = profileFromFileName(file.name);
             const arrayBuffer = await file.arrayBuffer();
             let html;
             let undisplayable = null;
+            const report = {};
             if (ext === 'docx') {
                 const { extractDocxToHtml, UNDISPLAYABLE_IMAGE } = await import("../parsers/docxExtractor");
                 html = await extractDocxToHtml(arrayBuffer);
                 undisplayable = UNDISPLAYABLE_IMAGE;
             } else if (ext === 'txt') {
                 html = extractTxtToHtml(arrayBuffer);
-            } else if (ext === 'pdf') {
+            } else {
                 const [pdfjsLib, { extractPdfToHtml }] = await Promise.all([loadPdfjs(), import("../parsers/pdfExtractor")]);
-                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise.catch((err) => {
+                    throw err?.name === 'PasswordException' ? importProblem('pdf-encrypted') : err;
+                });
                 try {
                     if (pdf.numPages > 200) throw new Error('PDF vượt 200 trang. Vui lòng chia nhỏ trước khi nhập.');
-                    html = await extractPdfToHtml(pdf);
+                    html = await extractPdfToHtml(pdf, report);
                 } finally { await pdf.destroy(); }
-            } else {
-                throw new Error('Định dạng file không được hỗ trợ. Vui lòng sử dụng .docx, .pdf hoặc .txt');
             }
 
             const parsed = parseQuestionsFromHtml(html);
             if (parsed.length === 0) {
-                throw new Error(`Không tìm thấy câu hỏi nào trong file ${ext.toUpperCase()}.`);
+                if (ext === 'pdf') setAiFile(file);
+                throw importProblem('no-questions');
             }
+            const scanned = report.profile?.scannedPages || [];
+            if (scanned.length && requestId === fileRequestRef.current) setAiFile(file);
             // MathType / Equation 3.0 formulas arrive as WMF/EMF pictures that no browser can show
             const broken = undisplayable
                 ? parsed.filter((q) => [q.content, q.explanation, ...(q.options || [])].some((v) => undisplayable.test(v || ''))).map((q) => q.num)
                 : [];
             if (requestId === fileRequestRef.current) {
                 setPreviewQuestions(parsed);
-                setFileWarning(broken.length
-                    ? `Câu ${broken.join(', ')} có công thức MathType hoặc Equation 3.0 được lưu dạng ảnh WMF/EMF. Trình duyệt không hiển thị được loại ảnh này. Hãy gõ lại các công thức đó bằng Insert → Equation của Word (hoặc dạng LaTeX $...$) rồi nhập lại file.`
-                    : '');
+                setFileWarning([
+                    broken.length ? `Câu ${broken.join(', ')} có công thức MathType hoặc Equation 3.0 được lưu dạng ảnh WMF/EMF. Trình duyệt không hiển thị được loại ảnh này. Hãy gõ lại các công thức đó bằng Insert → Equation của Word (hoặc dạng LaTeX $...$) rồi nhập lại file.` : '',
+                    scanned.length ? `Trang ${scanned.join(', ')} là ảnh scan nên chưa đọc được; các câu trên những trang đó bị thiếu.` : '',
+                ].filter(Boolean).join(' '));
             }
         } catch (err) {
             console.error('File processing error:', err);
-            if (requestId === fileRequestRef.current) setFileError(err.message || 'Lỗi khi xử lý file.');
+            if (requestId === fileRequestRef.current) {
+                if (isImportProblem(err, 'pdf-scan')) setAiFile(file);
+                setFileError(err.message || 'Lỗi khi xử lý file.');
+            }
         } finally {
             if (requestId === fileRequestRef.current) setIsFileProcessing(false);
+        }
+    };
+
+    // AI only proposes: its text goes through the normal importer into the preview for the teacher to check.
+    const handleAiExtract = async () => {
+        if (!aiFile || isAiExtracting) return;
+        const requestId = ++fileRequestRef.current;
+        setIsAiExtracting(true);
+        setFileError('');
+        try {
+            const { text, warnings } = await extractDocument(aiFile);
+            const parsed = parseQuestionsFromHtml(plainTextToHtml(text));
+            if (parsed.length === 0) throw new Error('AI chưa nhận ra câu hỏi nào trong file này.');
+            if (requestId !== fileRequestRef.current) return;
+            setPreviewQuestions(parsed);
+            setAiFile(null);
+            setFileWarning(['Các câu dưới đây do AI đọc từ file — hãy kiểm tra từng câu và đáp án trước khi thêm vào đề.', ...(warnings || [])].join(' '));
+        } catch (err) {
+            if (requestId === fileRequestRef.current) setFileError(err.message || 'Chưa trích xuất được bằng AI.');
+        } finally {
+            if (requestId === fileRequestRef.current) setIsAiExtracting(false);
         }
     };
 
@@ -1205,7 +1254,7 @@ return (
                                             <input
                                                 ref={fileInputRef}
                                                 type="file"
-                                                accept=".docx,.pdf,.txt,text/plain"
+                                                accept=".docx,.pdf,.txt,.md,text/plain,image/png,image/jpeg,image/webp"
                                                 className="hidden"
                                                 onChange={(e) => handleFileUpload(e.target.files?.[0])}
                                             />
@@ -1222,7 +1271,7 @@ return (
                                                     </div>
                                                     <div>
                                                         <p className="text-sm font-bold text-gray-700">Kéo thả file vào đây hoặc <span className="text-blue-600">bấm để chọn</span></p>
-                                                        <p className="text-xs text-gray-400 mt-1">Hỗ trợ: <b>.docx</b> (Word), <b>.pdf</b> và <b>.txt</b></p>
+                                                        <p className="text-xs text-gray-400 mt-1">Hỗ trợ: <b>.docx</b> (Word), <b>.pdf</b>, <b>.txt</b>, <b>.md</b>; ảnh chụp/PDF scan đọc bằng AI</p>
                                                     </div>
                                                 </div>
                                             )}
@@ -1251,7 +1300,24 @@ return (
                                             <div className="flex items-center gap-3 p-3 bg-red-50 border border-red-200 rounded-xl">
                                                 <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
                                                 <p className="text-sm font-medium text-red-700 flex-1">{fileError}</p>
-                                                <button onClick={() => { setFileError(''); setFileName(''); }} className="p-1 hover:bg-red-100 rounded-lg transition"><X className="w-4 h-4 text-red-400" /></button>
+                                                <button onClick={() => { setFileError(''); setFileName(''); setAiFile(null); }} className="p-1 hover:bg-red-100 rounded-lg transition"><X className="w-4 h-4 text-red-400" /></button>
+                                            </div>
+                                        )}
+
+                                        {aiFile && !isFileProcessing && (
+                                            <div className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-violet-50 border border-violet-200 rounded-xl">
+                                                <p className="text-xs text-violet-800 flex-1">
+                                                    <b>{aiFile.name}</b> có phần là ảnh, chưa đọc được chữ. AI có thể đọc giúp — kết quả chỉ là đề xuất, bạn kiểm tra ở bước Xem trước.
+                                                </p>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleAiExtract}
+                                                    disabled={isAiExtracting}
+                                                    aria-busy={isAiExtracting}
+                                                    className="shrink-0 px-4 py-2 rounded-xl bg-violet-600 text-white text-sm font-bold hover:bg-violet-700 disabled:opacity-60 flex items-center justify-center gap-2"
+                                                >
+                                                    <Zap className="w-4 h-4" aria-hidden="true" />{isAiExtracting ? 'Đang trích xuất…' : 'Trích xuất bằng AI'}
+                                                </button>
                                             </div>
                                         )}
 
@@ -1273,6 +1339,15 @@ return (
                                             </h4>
                                             <button onClick={() => setPreviewQuestions([])} className="text-xs text-gray-400 hover:text-red-500 transition font-bold">Xóa tất cả</button>
                                         </div>
+                                        {(previewSummary.issues > 0 || previewSummary.ambiguous > 0) && (
+                                            <div role="status" className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
+                                                <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" aria-hidden="true" />
+                                                <span>
+                                                    {previewSummary.issues > 0 && <><b>{previewSummary.issues} câu</b> còn thiếu nội dung hoặc đáp án. </>}
+                                                    {previewSummary.ambiguous > 0 && <><b>{previewSummary.ambiguous} câu</b> có dòng có thể là code hoặc công thức toán — xem nhãn <b>Cần xem lại</b> và bấm nút chuyển nếu nhận nhầm.</>}
+                                                </span>
+                                            </div>
+                                        )}
                                         <div className="max-h-[32rem] overflow-y-auto space-y-3 pr-1 scrollbar-thin">
                                             {previewQuestions.map((q, idx) => {
                                                 const qType = q.type || 'single';
@@ -1300,6 +1375,21 @@ return (
                                                             </div>
                                                             {/* Type selector */}
                                                             <div className="shrink-0 flex items-center gap-1.5">
+                                                                {previewKinds[idx]?.code && <span className="text-[9px] font-black px-2 py-0.5 rounded-full border bg-slate-100 text-slate-700 border-slate-300">Code</span>}
+                                                                {previewKinds[idx]?.math && <span className="text-[9px] font-black px-2 py-0.5 rounded-full border bg-indigo-50 text-indigo-700 border-indigo-200">Toán</span>}
+                                                                {previewKinds[idx]?.ambiguous.length > 0 && (
+                                                                    <span className="text-[9px] font-black px-2 py-0.5 rounded-full border bg-amber-50 text-amber-800 border-amber-300" title={`Có thể là code hoặc toán:\n${previewKinds[idx].ambiguous.join('\n')}`}>Cần xem lại</span>
+                                                                )}
+                                                                {qType !== 'dropdown' && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => updatePreview(idx, { ...q, content: stemHasCode(q.content) ? stemToText(q.content) : stemToCode(q.content) })}
+                                                                        className="text-[10px] font-bold px-2 py-1 rounded-lg bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 flex items-center gap-1"
+                                                                        title={stemHasCode(q.content) ? 'Khối code trong câu hỏi là văn bản/công thức toán' : 'Các dòng sau câu hỏi là code'}
+                                                                    >
+                                                                        <Code2 className="w-3 h-3" aria-hidden="true" />{stemHasCode(q.content) ? 'Thành văn bản' : 'Thành code'}
+                                                                    </button>
+                                                                )}
                                                                 <span className={`text-[9px] font-black px-2 py-0.5 rounded-full border ${typeInfo.color}`}>
                                                                     {typeInfo.label}
                                                                 </span>

@@ -1,0 +1,11 @@
+#! questions: 2
+#! options: [2, 2]
+#! answers: [0, 1]
+Cau 1. Thu do cua Viet Nam?
+A. Ha Noi
+B. Hue
+Dap an: A
+Cau 2. 1 + 1 = ?
+A. 3
+B. 2
+Dap an: B

@@ -11,6 +11,9 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createExamService } from './functions/examService.js';
 import { createExamHttpHandler, ApiError } from './functions/httpApi.js';
+import { createImportService } from './functions/importService.js';
+import { createImportHttpHandler } from './functions/importApi.js';
+import { createGeminiModel } from './functions/geminiModel.js';
 
 const PORT = Number(process.env.DEV_API_PORT) || 3001;
 
@@ -29,21 +32,25 @@ if (!getApps().length) {
   }
 }
 
-const handle = createExamHttpHandler({
-  service: createExamService(getFirestore()),
-  async verifyUser(authorization = '') {
-    const token = /^Bearer (.+)$/.exec(authorization)?.[1];
-    if (!token) throw new ApiError(401, 'unauthenticated', 'Vui lòng đăng nhập.');
-    try {
-      return (await getAuth().verifyIdToken(token)).uid;
-    } catch {
-      throw new ApiError(401, 'unauthenticated', 'Phiên đăng nhập đã hết hạn. Hãy tải lại trang.');
-    }
-  },
-  // App Check is disabled in local development
-  async verifyAppCheck() {},
-  log: (message, meta) => console.warn('[dev-api]', message, meta),
-});
+async function verifyUser(authorization = '') {
+  const token = /^Bearer (.+)$/.exec(authorization)?.[1];
+  if (!token) throw new ApiError(401, 'unauthenticated', 'Vui lòng đăng nhập.');
+  try {
+    return (await getAuth().verifyIdToken(token)).uid;
+  } catch {
+    throw new ApiError(401, 'unauthenticated', 'Phiên đăng nhập đã hết hạn. Hãy tải lại trang.');
+  }
+}
+// App Check is disabled in local development
+const verifyAppCheck = async () => {};
+const log = (message, meta) => console.warn('[dev-api]', message, meta);
+
+const handle = createExamHttpHandler({ service: createExamService(getFirestore()), verifyUser, verifyAppCheck, log });
+
+// AI extraction needs GEMINI_API_KEY in the environment; without it the route answers "unavailable".
+let gemini = null;
+const lazyGemini = { generate: (input) => (gemini ??= createGeminiModel()).generate(input) };
+const handleImport = createImportHttpHandler({ service: createImportService(getFirestore(), lazyGemini), verifyUser, verifyAppCheck, log });
 
 const server = createServer(async (req, res) => {
   // CORS for dev
@@ -52,8 +59,8 @@ const server = createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Firebase-AppCheck');
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
-  // Parse /api/exam/<method>
-  const match = req.url?.match(/^\/api\/exam\/(\w+)/);
+  // Parse /api/exam/<method> and /api/import/<method>
+  const match = req.url?.match(/^\/api\/(exam|import)\/(\w+)/);
   if (!match) { res.writeHead(404); res.end(JSON.stringify({ error: { code: 'not-found', message: 'Route not found' } })); return; }
 
   // Read body
@@ -62,7 +69,7 @@ const server = createServer(async (req, res) => {
   let body = {};
   try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { /* empty body is fine */ }
 
-  const result = await handle({ method: req.method, name: match[1], headers: req.headers, body });
+  const result = await (match[1] === 'import' ? handleImport : handle)({ method: req.method, name: match[2], headers: req.headers, body });
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'application/json');
   res.writeHead(result.status);
@@ -70,7 +77,7 @@ const server = createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`\n  🐬 Dev API server running at http://localhost:${PORT}/api/exam/*`);
+  console.log(`\n  🐬 Dev API server running at http://localhost:${PORT}/api/exam/* and /api/import/*`);
   console.log(`     Firestore emulator: ${process.env.FIRESTORE_EMULATOR_HOST || '(production)'}`);
   console.log(`     Auth emulator:      ${process.env.FIREBASE_AUTH_EMULATOR_HOST || '(production)'}\n`);
 });

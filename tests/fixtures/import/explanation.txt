@@ -1,0 +1,7 @@
+#! questions: 1
+#! answers: [0]
+#! explanation: [true]
+Câu 1. 1 + 1?
+A. 2
+B. 3
+Đáp án: A. Giải thích: một cộng một bằng hai.

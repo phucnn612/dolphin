@@ -1,0 +1,13 @@
+#! questions: 2
+#! code: [false, false]
+Câu 1. Trong mặt phẳng Oxy, cho điểm A(1; 2) và B(3; 4). Độ dài AB bằng
+A. 2√2
+B. √2
+C. 4
+D. 8
+Đáp án: A
+Câu 2. Diện tích hình tròn bán kính r:
+S = πr²
+A. 2πr
+B. πr²
+Đáp án: B

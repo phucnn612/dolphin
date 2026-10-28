@@ -1,0 +1,25 @@
+#! questions: 4
+#! answers: [1, 2, 0, 3]
+Câu 1. Một?
+A. a
+B. b
+C. c
+D. d
+Câu 2. Hai?
+A. a
+B. b
+C. c
+D. d
+Câu 3. Ba?
+A. a
+B. b
+C. c
+D. d
+Câu 4. Bốn?
+A. a
+B. b
+C. c
+D. d
+BẢNG ĐÁP ÁN
+| 1 | 2 | 3 | 4 |
+| B | C | A | D |

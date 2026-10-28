@@ -1,0 +1,9 @@
+#! questions: 1
+#! types: ["multi_true_false"]
+#! answers: [[true, false, true, false]]
+Câu 1. Xét tính đúng sai: [Loại: Đúng/Sai]
+A. 2 là số chẵn
+B. 3 là số chẵn
+C. 5 là số lẻ
+D. 9 là số nguyên tố
+Đáp án: a-Đúng, b-Sai, c-Đúng, d-Sai

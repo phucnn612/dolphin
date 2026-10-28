@@ -1,0 +1,11 @@
+#! questions: 1
+#! code: [true]
+#! verbatim: ["x[i] = a[i] + 1", "total = total + 1"]
+Câu 1. Sau khi chạy đoạn lệnh sau, total bằng bao nhiêu?
+total = 0
+i = 2
+x[i] = a[i] + 1
+total = total + 1
+A. 0
+B. 1
+Đáp án: B

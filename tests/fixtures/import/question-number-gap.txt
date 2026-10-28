@@ -1,0 +1,8 @@
+#! questions: 1
+#! options: [2]
+Câu 44. Có bao nhiêu biểu thức đúng?
+1) 2 > 1
+2) 3 > 5
+A. 1
+B. 2
+Đáp án: A

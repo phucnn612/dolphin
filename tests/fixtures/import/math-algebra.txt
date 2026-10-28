@@ -1,0 +1,22 @@
+#! questions: 3
+#! code: [false, false, false]
+#! answers: [0, 1, 2]
+Câu 1. Nghiệm của phương trình x^2 - 5x + 6 = 0 là
+A. x = 2; x = 3
+B. x = 1; x = 6
+C. x = -2; x = -3
+D. x = 0
+Đáp án: A
+Câu 2. Cho dãy số u_1 = 1, u_(n+1) = u_n + 2. Tìm u_3.
+x = x + 1
+A. 3
+B. 5
+C. 7
+Đáp án: B
+Câu 3. Cho tập hợp:
+A = {1, 2, 3}
+Số phần tử của A là?
+A. 1
+B. 2
+C. 3
+Đáp án: C

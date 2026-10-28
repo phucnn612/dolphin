@@ -1,6 +1,10 @@
 import katex from 'katex';
 import { convertAsciiMathToLatex, isCodeCallAt, restoreCodeCalls } from './asciiMathParser';
 import { extractMathMLFromText } from './mathmlParser';
+import { isCodeLine } from '../../features/exams/parsers/textKind.js';
+
+/** my_list, total_sum: a program's name, never a subscript (x_1, a_n, log_2 still are). */
+const CODE_NAME = /^(?:[A-Za-z]{2,}\w*_[A-Za-z]\w+|[A-Za-z]\w*_[A-Za-z]{2,}\w*)$/;
 
 // ─── Unicode → LaTeX mapping ───────────────────────────────────────────────
 const UNICODE_TO_LATEX = [
@@ -77,7 +81,20 @@ export function normalizeUnicodeToLatex(text) {
   for (let i = 0; i < parts.length; i++) {
     // Even indices are plain text, odd indices are matched math/img blocks
     if (i % 2 === 0) {
-      let result = parts[i];
+      // A line that is code (print(f"{x^2}"), int a_b = 1;) keeps every character as typed.
+      finalResult += parts[i].split('\n').map((line) => (isCodeLine(line) ? line : convertProseMath(line))).join('\n');
+    } else {
+      // It's already math or image, just append it exactly as is
+      finalResult += parts[i];
+    }
+  }
+
+  return finalResult;
+}
+
+/** Unicode symbols, roots, x^2 / x_1 and |x| in one line of prose → $LaTeX$. */
+function convertProseMath(text) {
+      let result = text;
 
       // 0. Combining marks: AB⃗ → vector AB, x̄ / A̅B̅ → overline
       result = result.replace(/([A-Za-z]{1,3})⃗/g, (m, v) => `$\\overrightarrow{${v}}$`);
@@ -114,7 +131,7 @@ export function normalizeUnicodeToLatex(text) {
 
       // 3. Detect caret (^) and underscore (_) for exponents/subscripts
       if (/[a-zA-Z0-9](\^|_)[a-zA-Z0-9]/.test(result)) {
-         result = result.replace(/\b([a-zA-Z0-9]+(\^|_)[a-zA-Z0-9]+)\b/g, '$$$1$$');
+         result = result.replace(/\b([a-zA-Z0-9]+(\^|_)[a-zA-Z0-9]+)\b/g, (m) => (CODE_NAME.test(m) ? m : `$${m}$`));
       }
 
       // 4. Detect Absolute Value |x| and Norm ||x||
@@ -125,16 +142,9 @@ export function normalizeUnicodeToLatex(text) {
       // Cleanup only for newly created adjacent inline math blocks
       result = result.replace(/\$\$\$/g, '$'); 
       // Merge: $a$ $b$ -> $a b$
-      result = result.replace(/\$\s+\$/g, ' '); 
-      
-      finalResult += result;
-    } else {
-      // It's already math or image, just append it exactly as is
-      finalResult += parts[i];
-    }
-  }
+      result = result.replace(/\$\s+\$/g, ' ');
 
-  return finalResult;
+      return result;
 }
 
 /**

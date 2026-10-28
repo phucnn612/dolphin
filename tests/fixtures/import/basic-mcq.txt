@@ -1,0 +1,15 @@
+#! questions: 2
+#! options: [4, 4]
+#! answers: [1, 2]
+Câu 1. Thủ đô của Việt Nam là?
+A. Huế
+B. Hà Nội
+C. Đà Nẵng
+D. Cần Thơ
+Đáp án: B
+Câu 2. 2 + 2 = ?
+A. 3
+B. 5
+C. 4
+D. 6
+Đáp án: C

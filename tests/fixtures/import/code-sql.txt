@@ -1,0 +1,7 @@
+#! questions: 1
+#! code: [true]
+Câu 1. Câu lệnh nào trả về học sinh trên 18 tuổi?
+SELECT ten FROM hs WHERE tuoi > 18;
+A. Có
+B. Không
+Đáp án: A

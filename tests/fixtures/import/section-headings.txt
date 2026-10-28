@@ -1,0 +1,11 @@
+#! questions: 2
+#! options: [2, 0]
+#! types: ["single", "essay"]
+#! optionText: [["Đúng", "Sai x"], null]
+PHẦN I. TRẮC NGHIỆM
+Câu 1. Mệnh đề nào đúng?
+A. Đúng
+B. Sai x
+Đáp án: A
+PHẦN II. TỰ LUẬN
+Câu 2. Giải phương trình x^2 - 4 = 0. [Loại: Tự luận]

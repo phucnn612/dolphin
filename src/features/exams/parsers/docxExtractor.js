@@ -10,6 +10,7 @@
 import JSZip from 'jszip';
 import { extractMathTypeFromDocx } from '@/shared/math/mathmlParser';
 import { escapeHtml } from '@/shared/utils/richText';
+import { importProblem } from './inputProfile';
 
 const NS_W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const NS_M = 'http://schemas.openxmlformats.org/officeDocument/2006/math';
@@ -910,14 +911,38 @@ export async function extractDocxToHtml(arrayBuffer) {
     };
 
     const lines = [];
+    const elements = (node, name) => Array.from(node.childNodes).filter((n) => n.localName === name);
+    // Text boxes (shapes) hold text too; the Fallback copy of an AlternateContent repeats it.
+    const textBoxesOf = (pNode) => Array.from(pNode.getElementsByTagNameNS(NS_W, 'txbxContent')).filter((box) => {
+        for (let up = box.parentNode; up && up !== pNode; up = up.parentNode) {
+            if (up.localName === 'Fallback' || up.localName === 'txbxContent') return false;
+        }
+        return true;
+    });
+    /**
+     * A row of short one-line cells ("1 | 2 | 3", "B | C | A") becomes one "a | b | c" line, so
+     * answer-key tables keep their rows. Rows holding real content are read cell by cell.
+     */
+    const tableRow = (tr) => {
+        const cells = elements(tr, 'tc');
+        const simple = cells.length > 1 && cells.every((tc) => {
+            const kids = Array.from(tc.childNodes).filter((n) => n.nodeType === 1 && n.localName !== 'tcPr');
+            return kids.length === 1 && kids[0].localName === 'p' && !child(child(kids[0], 'pPr') || kids[0], 'numPr')
+                && kids[0].textContent.trim().length <= 40 && !imagesIn(kids[0]);
+        });
+        if (!simple) { cells.forEach(walkBlocks); return; }
+        const inner = cells.map((tc) => paragraphHtml(elements(tc, 'p')[0]).replace(/^<p>|<\/p>$/g, ''));
+        if (inner.some((h) => /rt-block/.test(h))) inner.forEach((h) => lines.push(`<p>${h}</p>`));
+        else lines.push(`<p>${inner.join(' | ')}</p>`);
+    };
     const walkBlocks = (container) => {
         for (const node of Array.from(container.childNodes)) {
             const local = node.localName;
-            if (local === 'p') lines.push(paragraphHtml(node));
-            else if (local === 'tbl') {
-                for (const tr of Array.from(node.childNodes).filter((n) => n.localName === 'tr')) {
-                    for (const tc of Array.from(tr.childNodes).filter((n) => n.localName === 'tc')) walkBlocks(tc);
-                }
+            if (local === 'p') {
+                lines.push(paragraphHtml(node));
+                textBoxesOf(node).forEach(walkBlocks);
+            } else if (local === 'tbl') {
+                elements(node, 'tr').forEach(tableRow);
             } else if (local === 'sdt') {
                 const content = child(node, 'sdtContent');
                 if (content) walkBlocks(content);
@@ -926,5 +951,7 @@ export async function extractDocxToHtml(arrayBuffer) {
     };
     walkBlocks(body);
 
-    return lines.join('\n');
+    const html = lines.join('\n');
+    if (!html.replace(/<[^>]+>/g, '').trim()) throw importProblem('empty');
+    return html;
 }

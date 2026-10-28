@@ -1,0 +1,21 @@
+#! questions: 2
+#! code: [true, true]
+#! answers: [1, 0]
+#! verbatim: ["my_list[0] = 5", "total_sum = 0", "print(f\"{x**2}\")"]
+Câu 1. Đoạn code sau in ra gì?
+my_list = [1, 2, 3]
+my_list[0] = 5
+total_sum = 0
+for v in my_list:
+    total_sum += v
+print(total_sum)
+A. 6
+B. 10
+C. 5
+Đáp án: B
+Câu 2. Kết quả của lệnh sau?
+x = 3
+print(f"{x**2}")
+A. 9
+B. 6
+Đáp án: A

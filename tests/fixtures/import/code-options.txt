@@ -1,0 +1,8 @@
+#! questions: 1
+#! answers: [0]
+#! optionCode: [[true, true, false]]
+Câu 1. Lệnh nào tăng biến đếm thêm 1?
+A. count += 1
+B. count++;
+C. Không có lệnh nào
+Đáp án: A

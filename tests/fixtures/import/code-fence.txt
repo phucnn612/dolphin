@@ -1,0 +1,11 @@
+#! questions: 1
+#! code: [true]
+#! answers: [0]
+Câu 1. Đọc đoạn code:
+```python
+A. sample = 1
+print(sample)
+```
+A. 1
+B. 2
+Đáp án: A

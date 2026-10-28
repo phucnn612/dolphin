@@ -1,0 +1,14 @@
+#! questions: 1
+#! code: [true]
+#! verbatim: ["int a_b = 1;", "a_b = a_b + 1;"]
+Câu 1. Chương trình sau in ra gì?
+#include <stdio.h>
+int main() {
+    int a_b = 1;
+    a_b = a_b + 1;
+    printf("%d", a_b);
+    return 0;
+}
+A. 1
+B. 2
+Đáp án: B

@@ -1,0 +1,13 @@
+#! questions: 2
+#! options: [4, 2]
+#! answers: [0, 1]
+Bài 1: Số nguyên tố nhỏ nhất là?
+A. 2
+B. 1
+C. 3
+D. 0
+Đáp án: A
+Bài 2: Mặt trời mọc ở hướng nào?
+A. Tây
+B. Đông
+Đáp án: B

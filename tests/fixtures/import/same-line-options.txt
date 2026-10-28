@@ -1,0 +1,12 @@
+#! questions: 3
+#! options: [4, 4, 4]
+#! answers: [3, 0, 1]
+#! optionText: [["1", "2", "3", "4"], ["Hà Nội", "Huế", "Vinh", "Hội An"], null]
+Câu 1. Số lớn nhất?
+A. 1 B. 2 C. 3 D. 4
+Đáp án: D
+Câu 2. Thủ đô?
+A. Hà Nội    B. Huế    C. Vinh    D. Hội An
+Đáp án: A
+Câu 3. 5 - 3 = ? A. 1 B. 2 C. 3 D. 4
+Đáp án: B

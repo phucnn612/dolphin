@@ -1,0 +1,19 @@
+#! questions: 3
+#! answers: [1, 0, 3]
+Câu 1. Một?
+A. a
+B. b
+C. c
+D. d
+Câu 2. Hai?
+A. a
+B. b
+C. c
+D. d
+Câu 3. Ba?
+A. a
+B. b
+C. c
+D. d
+ĐÁP ÁN
+1-B 2-A 3-D

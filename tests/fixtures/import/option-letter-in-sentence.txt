@@ -1,0 +1,8 @@
+#! questions: 1
+#! options: [2]
+#! answers: [0]
+#! optionText: [["Vitamin A. Đây là vitamin tan trong dầu", "Vitamin C"]]
+Câu 1. Chất nào tan trong dầu?
+A. Vitamin A. Đây là vitamin tan trong dầu
+B. Vitamin C
+Đáp án: A

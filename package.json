@@ -9,6 +9,7 @@
     "dev:full": "node dev-full.js",
     "build": "vite build",
     "lint": "eslint .",
+    "test:import": "node --test tests/import-corpus.test.mjs tests/import-input.test.mjs tests/rich-code.test.mjs tests/math-render.test.mjs && node tests/helpers/runBrowserChecks.mjs tests/question-types-import.browser.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

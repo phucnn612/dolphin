@@ -1,0 +1,8 @@
+#! questions: 1
+#! code: [false]
+Câu 1. Một xe chạy với vận tốc
+v = 36 km/h
+trong thời gian t = 2 h. Quãng đường?
+A. 72 km
+B. 18 km
+Đáp án: A

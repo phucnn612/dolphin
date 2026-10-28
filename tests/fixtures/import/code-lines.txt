@@ -1,0 +1,50 @@
+print("Hello")
+for i in range(10):
+while (i < n)
+if (a > b) {
+}
+x += 1
+i++
+a == b
+s = s[-1]
+print(s[::-1])
+names = ["Lan", "An"]
+my_list[0] = 5
+total_sum = 0
+int a_b = 1;
+print(f"{x^2}")
+x[i] = a[i] + 1
+x := 5;
+x := 5
+#include <stdio.h>
+int main() {
+return 0;
+printf("%d", n);
+cout << x << endl;
+cin >> n;
+def tong(a, b):
+return a + b
+import math
+from math import sqrt
+math.sqrt(16)
+stack.pop();
+f()
+class Node:
+let x = 10;
+const arr = [1, 2, 3];
+console.log(x);
+SELECT * FROM hs;
+UPDATE hs SET diem = 10;
+<a href="https://example.com">Trang chủ</a>
+<div class="box">
+writeln(a + b);
+readln(n);
+begin
+end.
+mov ax, bx
+int 21h
+x //= 2
+n = len(s) // 2
+s = {1, 2}
+dem = dem + 1;
+k = 2 ** 10

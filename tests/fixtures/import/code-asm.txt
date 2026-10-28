@@ -1,0 +1,8 @@
+#! questions: 1
+#! code: [true]
+Câu 1. Đoạn mã hợp ngữ sau làm gì?
+mov ah, 4ch
+int 21h
+A. Kết thúc chương trình
+B. In ký tự
+Đáp án: A

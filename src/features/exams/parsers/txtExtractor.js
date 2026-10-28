@@ -4,6 +4,7 @@
  * one <p> per line so tabs, indentation and special characters (< > &) are preserved.
  */
 import { escapeHtml } from '@/shared/utils/richText';
+import { looksLikeMarkdown, stripMarkdownLine } from './structureDetector';
 
 function decodeText(buffer) {
     const bytes = new Uint8Array(buffer);
@@ -20,9 +21,17 @@ function decodeText(buffer) {
     }
 }
 
-/** Plain text (pasted or decoded) → one escaped <p> per line. */
+/** One markdown line → HTML: headings/bullets/quotes dropped, **bold** kept as <b>, table rows as "a | b". */
+function markdownLineToHtml(line) {
+    const plain = stripMarkdownLine(line);
+    if (plain === null) return null;
+    return escapeHtml(plain).replace(/\*\*(?=\S)([^*\n]+?)\*\*|__(?=\S)([^_\n]+?)__/g, (m, a, b) => `<b>${a ?? b}</b>`);
+}
+
+/** Plain text (pasted or decoded) → one escaped <p> per line. Markdown (from a chat assistant, a .md file) is read as such. */
 export function plainTextToHtml(text) {
     const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const markdown = looksLikeMarkdown(lines);
     const out = [];
     let fence = null;
     let code = [];
@@ -36,6 +45,9 @@ export function plainTextToHtml(text) {
             } else code.push(line);
         } else if (marker) {
             fence = marker[1];
+        } else if (markdown) {
+            const html = markdownLineToHtml(line);
+            if (html !== null) out.push(`<p>${html}</p>`);
         } else out.push(`<p>${escapeHtml(line)}</p>`);
     }
     if (fence) flush();

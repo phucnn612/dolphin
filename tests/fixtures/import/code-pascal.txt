@@ -1,0 +1,12 @@
+#! questions: 1
+#! code: [true]
+#! verbatim: ["x := 5;"]
+Câu 1. Sau khi thực hiện đoạn chương trình, x bằng?
+begin
+  x := 5;
+  x := x * 2;
+  writeln(x);
+end.
+A. 5
+B. 10
+Đáp án: B

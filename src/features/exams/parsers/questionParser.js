@@ -34,6 +34,7 @@ import { convertAsciiMathToLatex } from '@/shared/math/asciiMathParser';
 import { extractMathMLFromText } from '@/shared/math/mathmlParser';
 import { escapeHtml, sanitizeRichHtml, normalizeExplanation, decodeTextEntities } from '@/shared/utils/richText';
 import { detectCodeLines, looksLikeCode } from './codeDetector';
+import { IS_ONLY_KEYS_REGEX, parseQuestionStart, isSectionHeading, splitSameLineOptions, findAnswerKeyEntries } from './structureDetector';
 import { normalizeQuestion } from '../utils/questionEditing';
 import { parseNumber } from '../../../../functions/questionTypes.js';
 
@@ -52,7 +53,7 @@ function letterToIndex(letter) {
 // Type-tag inline detection
 // ─────────────────────────────────────────────
 
-const TYPE_TAG_REGEX = /\[Loại\s*:?\s*(Chọn\s*nhiều|Đúng\s*\/\s*Sai|Tự\s*luận|Điền(?:\s*đáp\s*án)?|Trả\s*lời\s*ngắn|Chọn(?:\s*từ\s*danh\s*sách)?)\]/i;
+const TYPE_TAG_REGEX = /\[Loại\s*:?\s*(Chọn\s*nhiều|Đúng\s*\/\s*Sai|Tự\s*luận|Điền(?:\s*(?:đáp|dap)\s*(?:án|an))?|Trả\s*lời\s*ngắn|Chọn(?:\s*từ\s*danh\s*sách)?)\]/i;
 
 /**
  * Extract explicit [Loại: ...] tag → type string, or null.
@@ -124,33 +125,25 @@ function extractAnswerKeyTable(text) {
     let tableStartIndex = -1;
 
     // Try to isolate a dedicated section that starts with a header keyword
-    const headerRegex = /(?:\n|^)\s*(?:(?:bảng\s*)?đáp\s*án(?:\s*(?:chi\s*tiết|trắc\s*nghiệm|tham\s*khảo|chuẩn))?|answer\s*key)\s*[:.]?\s*(?=\n|$)/gim;
+    const headerRegex = /(?:\n|^)\s*(?:(?:bảng\s*)?(?:đáp|dap)\s*(?:án|an)(?:\s*(?:chi\s*tiết|trắc\s*nghiệm|tham\s*khảo|chuẩn))?|answer\s*key)\s*[:.]?\s*(?=\n|$)/gim;
     const headers = [...text.matchAll(headerRegex)];
 
-    // v3: separator list is explicit (-, –, ., :) — bare space removed to cut noise
-    const regex = /(?:câu\s*)?(\d+)\s*[-–.:]\s*([A-Za-z](?:\s*[,/]\s*[A-Za-z])*)\b/g;
+    // "1-B", "1. B", "1 | B" and horizontal tables (see findAnswerKeyEntries) — bare space is not a separator
+    const collect = (source, map) => {
+        for (const { num, letters } of findAnswerKeyEntries(source)) {
+            const indices = letters.map(letterToIndex).filter(idx => idx >= 0);
+            if (num > 0 && indices.length > 0) map.set(num, indices.length === 1 ? indices[0] : indices);
+        }
+        return map;
+    };
 
     let foundSection = false;
 
     for (let i = headers.length - 1; i >= 0; i--) {
         const h = headers[i];
         const matchStart = h.index + (h[0].startsWith('\n') ? 1 : 0);
-        const subText = text.slice(matchStart);
-        
-        let m;
-        let localMap = new Map();
-        regex.lastIndex = 0;
-        while ((m = regex.exec(subText)) !== null) {
-            const qNum = parseInt(m[1], 10);
-            const letters = m[2].split(/[\s,/]+/).map(l => l.trim()).filter(Boolean);
-            if (qNum > 0 && letters.length > 0) {
-                const indices = letters.map(letterToIndex).filter(idx => idx >= 0);
-                if (indices.length > 0) {
-                    localMap.set(qNum, indices.length === 1 ? indices[0] : indices);
-                }
-            }
-        }
-        
+        const localMap = collect(text.slice(matchStart), new Map());
+
         if (localMap.size >= MIN_KEY_ENTRIES) {
             keyMap.clear();
             for (const [k, v] of localMap.entries()) keyMap.set(k, v);
@@ -162,18 +155,7 @@ function extractAnswerKeyTable(text) {
 
     // If we didn't find a dedicated section, search the whole text
     if (!foundSection) {
-        regex.lastIndex = 0;
-        let m;
-        while ((m = regex.exec(text)) !== null) {
-            const qNum = parseInt(m[1], 10);
-            const letters = m[2].split(/[\s,/]+/).map(l => l.trim()).filter(Boolean);
-            if (qNum > 0 && letters.length > 0) {
-                const indices = letters.map(letterToIndex).filter(idx => idx >= 0);
-                if (indices.length > 0) {
-                    keyMap.set(qNum, indices.length === 1 ? indices[0] : indices);
-                }
-            }
-        }
+        collect(text, keyMap);
         if (keyMap.size < MIN_KEY_ENTRIES) {
             keyMap.clear();
         }
@@ -256,14 +238,14 @@ export function parseMultiTrueFalseAnswer(text) {
  *     inside a longer sentence does not produce a spurious answer.
  */
 const ANSWER_LINE_REGEX =
-    /^(?:đáp\s*án(?:\s*đúng)?|key|chọn|answer)\s*[:.]?\s*([A-Za-z](?:\s*[,/]\s*[A-Za-z])*)\s*[.]?(?:\s*(?:đúng|sai))?\s*$/i;
+    /^(?:(?:đáp|dap)\s*(?:án|an)(?:\s*đúng)?|key|chọn|answer)\s*[:.]?\s*([A-Za-z](?:\s*[,/]\s*[A-Za-z])*)\s*[.]?(?:\s*(?:đúng|sai))?\s*$/i;
 
 /** Returns a single index, an array of indices, an array of T/F booleans, or -1 if line is not an answer line. */
 function parseAnswerLine(line) {
     const clean = line.trim();
     
     // 1. Try to parse as Multi-statement True/False answer by stripping prefix
-    const prefixRegex = /^(?:đáp\s*án(?:\s*đúng)?|key|chọn|answer)\s*[:.]?\s*(.*)$/i;
+    const prefixRegex = /^(?:(?:đáp|dap)\s*(?:án|an)(?:\s*đúng)?|key|chọn|answer)\s*[:.]?\s*(.*)$/i;
     const prefixMatch = clean.match(prefixRegex);
     if (prefixMatch) {
         const potentialTF = parseMultiTrueFalseAnswer(prefixMatch[1]);
@@ -285,27 +267,13 @@ function parseAnswerLine(line) {
 // Question-start line detection
 // ─────────────────────────────────────────────
 
-const IS_ONLY_KEYS_REGEX = /^(?:\s*(?:câu\s*)?\d+\s*[-–.:]\s*[A-Za-z](?:\s*[,/]\s*[A-Za-z])*\s*[,;]*\s*)+$/i;
+// parseQuestionStart / IS_ONLY_KEYS_REGEX live in structureDetector.js: "Câu 1.", "Bài 1:", "Câu I.", "1/", "(1)" …
 
-/** Named prefix: "Câu 1.", "Câu 1:", "Question 2)", "Q3." */
-const QUESTION_NAMED_REGEX = /^(?:câu|question|q\.?)\s*(\d+)\s*[.:)]\s*(.*)/i;
-
-/**
- * Bare number: "1. text", "2) text"
- * v3 fix: v2 also accepted `:` here which caused "1: A" answer-key lines to be
- * misread as question starts. Removed `:` from the delimiter class.
- */
-const QUESTION_NUM_ONLY = /^(\d+)[.)]\s+(.*)/;
-
-function parseQuestionStart(line) {
-    if (IS_ONLY_KEYS_REGEX.test(line)) return null;
-
-    const clean = line.trim().replace(/^\uFEFF/, ''); // strip BOM
-    let m = clean.match(QUESTION_NAMED_REGEX);
-    if (m) return { num: parseInt(m[1], 10), content: m[2].trim() };
-    m = clean.match(QUESTION_NUM_ONLY);
-    if (m) return { num: parseInt(m[1], 10), content: m[2].trim() };
-    return null;
+/** "A. 1 B. 2 C. 3 D. 4" → one string per option (the stem, if any, stays first). */
+function splitPlainOptions(line) {
+    const cuts = splitSameLineOptions(line);
+    if (!cuts) return [line];
+    return [0, ...cuts].map((at, i, all) => line.slice(at, all[i + 1]).trim()).filter(Boolean);
 }
 
 // ─────────────────────────────────────────────
@@ -433,13 +401,15 @@ export function parseQuestionsFromText(text) {
         text = text.slice(0, tableStartIndex);
     }
 
-    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).flatMap(splitPlainOptions);
 
     const blocks = [];
     let cur = null;
     let lastOptionIndex = -1; // track last parsed option for continuation lines
 
     const processSingleLine = (line) => {
+        // ── "PHẦN II. TỰ LUẬN" belongs to no question ─────────────────────────
+        if (isSectionHeading(line)) { lastOptionIndex = -1; return; }
         // ── New question? ──────────────────────────────────────────────────────
         const qStart = parseQuestionStart(line);
         if (qStart) {
@@ -482,7 +452,7 @@ export function parseQuestionsFromText(text) {
     };
 
     for (const line of lines) {
-        const embeddedMatch = line.match(/^(.*?)(?:^|\s)(đáp\s*án(?:\s*đúng)?|key|chọn|answer)\s*[:.]?\s*(.*)$/i);
+        const embeddedMatch = line.match(/^(.*?)(?:^|\s)((?:đáp|dap)\s*(?:án|an)(?:\s*đúng)?|key|chọn|answer)\s*[:.]?\s*(.*)$/i);
         if (embeddedMatch) {
             const before = embeddedMatch[1].trim();
             const keyword = embeddedMatch[2];
@@ -520,7 +490,7 @@ export function parseQuestionsFromText(text) {
 //   Lựa chọn: 38h | 41h      (dropdown: the shared list, extra wrong choices included)
 //   Đáp án: 38h | 41h        (dropdown: one key per row, in order, or "A: 38h, B: 41h")
 
-const FIELD_LINE = /^(đáp\s*án(?:\s*đúng)?|answer|key|(?:các\s*|danh\s*sách\s*)?lựa\s*chọn|đơn\s*vị|sai\s*số|dung\s*sai)\s*[:：]\s*(.*)$/i;
+const FIELD_LINE = /^((?:đáp|dap)\s*(?:án|an)(?:\s*đúng)?|answer|key|(?:các\s*|danh\s*sách\s*)?lựa\s*chọn|đơn\s*vị|sai\s*số|dung\s*sai)\s*[:：]\s*(.*)$/i;
 const CHOICES_LABEL = /^\s*(?:các\s*|danh\s*sách\s*)?lựa\s*chọn\s*[:：]/i;
 /** "DL=10 → 38h": an arrow separates a dropdown row from its key. */
 const ROW_ARROW = /\s*(?:→|->|=>)\s*/g;
@@ -767,7 +737,7 @@ const EXPLANATION_LABEL = /^[([]?\s*((?:lời\s*)?giải\s*thích(?:\s*chi\s*ti�
 /** Same label somewhere after an answer on one line: "Đáp án: A. Giải thích: …" */
 const EXPLANATION_INLINE = /^(.*?)(?:^|\s|[.;,–-])\s*(\(?\s*(?:(?:lời\s*)?giải\s*thích(?:\s*chi\s*tiết)?|lời\s*giải(?:\s*chi\s*tiết)?|hướng\s*dẫn(?:\s*giải)?|hd\s*giải|hdg|giải|explanation|solution)\s*\)?\s*[:：].*)$/i;
 
-const EMBEDDED_ANSWER_REGEX = /^(.*?)(?:^|\s)(đáp\s*án(?:\s*đúng)?|key|chọn|answer)\s*[:.]?\s*(.*)$/i;
+const EMBEDDED_ANSWER_REGEX = /^(.*?)(?:^|\s)((?:đáp|dap)\s*(?:án|an)(?:\s*đúng)?|key|chọn|answer)\s*[:.]?\s*(.*)$/i;
 
 /**
  * Parse rich HTML into question objects. Content/options keep their inline
@@ -800,11 +770,7 @@ export function parseQuestionsFromHtml(html) {
         }
         lines.push({ html: lineHtml, plain });
     };
-    for (const rawHtml of splitIntoLines(html)) {
-        if (/<pre\b/.test(rawHtml)) {
-            lines.push({ html: rawHtml, plain: linePlain(rawHtml) });
-            continue;
-        }
+    const addLine = (rawHtml) => {
         let lineHtml = rawHtml;
         let plain = linePlain(rawHtml);
         let tail = null;
@@ -820,6 +786,23 @@ export function parseQuestionsFromHtml(html) {
         }
         pushLine(lineHtml, plain);
         if (tail) lines.push(tail);
+    };
+    for (const rawHtml of splitIntoLines(html)) {
+        if (/<pre\b/.test(rawHtml)) {
+            lines.push({ html: rawHtml, plain: linePlain(rawHtml) });
+            continue;
+        }
+        // "A. 1 B. 2 C. 3 D. 4" (or a stem followed by its options) → one line per option
+        const cuts = !/<code class="rt-block"/.test(rawHtml) && splitSameLineOptions(linePlain(rawHtml));
+        if (!cuts) { addLine(rawHtml); continue; }
+        const pieces = [];
+        let rest = rawHtml;
+        for (const at of cuts.slice().reverse()) {
+            const [head, tailHtml] = splitHtmlAt(rest, at);
+            pieces.unshift(tailHtml);
+            rest = head;
+        }
+        [rest, ...pieces].filter((p) => linePlain(p).trim() || /\[IMG:/.test(p)).forEach(addLine);
     }
 
     // 2. Answer-key table at the end of the document (Format C)
@@ -844,6 +827,7 @@ export function parseQuestionsFromHtml(html) {
             return /\[IMG:/.test(lines[i].html) || !!parseQuestionStart(p) || !!parseOptionLine(p) || parseAnswerLine(p) !== -1 || IS_ONLY_KEYS_REGEX.test(p) || FIELD_LINE.test(p.trim());
         },
         (i) => hasBlockCode(lines[i].html),
+        (i) => !!parseQuestionStart(lines[i].plain), // "Đoạn code sau…" announces code for its own question only
     );
     lines.forEach((l, i) => {
         if (codeFlags[i] && !hasBlockCode(l.html)) l.html = `<code class="rt-block">${l.html}</code>`;
@@ -866,8 +850,10 @@ export function parseQuestionsFromHtml(html) {
         const trimmed = plain.replace(/^[\s\uFEFF]+/, '');
         const lead = plain.length - trimmed.length;
 
-        const named = QUESTION_NAMED_REGEX.test(trimmed);
+        // "PHẦN II. TỰ LUẬN" between questions belongs to none of them
+        if (isSectionHeading(plain) && !hasBlockCode(line.html) && !inExplanation) { lastOptionIndex = -1; continue; }
         let qStart = /<pre\b/.test(line.html) ? null : parseQuestionStart(plain);
+        const named = !!qStart?.named;
         if (qStart && inExplanation && cur && !named && qStart.num !== cur.num + 1) qStart = null;
         // "1) s1 in s.  2) s2 in s." under a stem that has no options/answer yet is a list
         // of statements inside the question, not a new question: in a "Câu N." document,

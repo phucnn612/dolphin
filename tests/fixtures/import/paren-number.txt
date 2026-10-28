@@ -1,0 +1,11 @@
+#! questions: 2
+#! options: [2, 2]
+#! answers: [1, 0]
+(1) Hình vuông có mấy cạnh?
+A. 3
+B. 4
+Đáp án: B
+(2) Tam giác có mấy đỉnh?
+A. 3
+B. 4
+Đáp án: A

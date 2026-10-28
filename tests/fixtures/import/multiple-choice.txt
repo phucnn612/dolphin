@@ -1,0 +1,9 @@
+#! questions: 1
+#! types: ["multiple"]
+#! answers: [[0, 2]]
+Câu 1. Chọn các số chẵn. [Loại: Chọn nhiều]
+A. 2
+B. 3
+C. 4
+D. 5
+Đáp án: A, C
