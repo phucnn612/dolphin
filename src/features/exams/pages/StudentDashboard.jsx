@@ -1,4 +1,11 @@
-import { withTimeout, timestampDate, timestampMillis, mapConcurrent } from '@/shared/utils/runtimeSafety';
+import { withTimeout, timestampDate, timestampMillis, mapConcurrent, storageOperation } from '@/shared/utils/runtimeSafety';
+
+// Review/attempt settings per exam from the last visit, shown at once while fresh ones load.
+// Display only: the server checks review access again when a review is opened.
+const configCacheKey = (uid) => `dolphin:exam-configs:${uid}`;
+const readCachedConfigs = (uid) => {
+  try { return JSON.parse(storageOperation('getItem', configCacheKey(uid)).value || '{}') || {}; } catch { return {}; }
+};
 import { useState, useEffect } from "react";
 import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
@@ -72,7 +79,7 @@ export default function StudentDashboard() {
     const fetchData = async () => {
       if (!currentUser) return;
       try {
-        setLoading(true); setLoadError(''); setSubmissions([]); setExamConfigs({});
+        setLoading(true); setLoadError(''); setSubmissions([]); setExamConfigs(readCachedConfigs(currentUser.uid));
         // 1. Fetch submissions
         const q = query(
           collection(db, "submissions"),
@@ -120,24 +127,32 @@ export default function StudentDashboard() {
         // 2. Fetch attempt limits, review settings, and questions for unique exams
         const uniqueExamIds = [...new Set(rawSubs.map((s) => s.examId))];
         const configs = {};
+        // Each exam's settings apply as soon as they arrive: one slow exam no longer holds the whole list.
+        const apply = (examId, config) => {
+          configs[examId] = config;
+          if (active) setExamConfigs(prev => ({ ...prev, [examId]: config }));
+        };
         await mapConcurrent(uniqueExamIds.filter(Boolean), async (examId) => {
           try {
             const data = await getExamInfo({ examId });
             if (data?.autoSubmitted && active) setReloadKey(k => k + 1);
             if (data) {
-              configs[examId] = { limit: data.attemptLimit ?? 0, reviewSettings: data.reviewSettings || { mode: 'always' }, attemptCount: rawSubs.filter(sub => sub.examId === examId).length };
+              apply(examId, { limit: data.attemptLimit ?? 0, reviewSettings: data.reviewSettings || { mode: 'always' }, attemptCount: rawSubs.filter(sub => sub.examId === examId).length });
             }
           } catch (error) {
             // The teacher removed the exam: the result stays in history but cannot be retaken.
             if (error?.code === 'functions/not-found') {
-              configs[examId] = { removed: true, limit: 1, attemptCount: 1, reviewSettings: { mode: 'never' } };
+              apply(examId, { removed: true, limit: 1, attemptCount: 1, reviewSettings: { mode: 'never' } });
               return;
             }
             console.error('Không tải được cấu hình đề:', error);
             if (active) setLoadError(`Một số cấu hình đề thi chưa tải được${error?.message ? ` (${error.message})` : ''}. Điểm đã lưu vẫn được giữ nguyên.`);
           }
         });
-        if (active) setExamConfigs(configs);
+        // Keep only exams still in the history; entries that failed to load keep their cached value.
+        const cached = readCachedConfigs(currentUser.uid);
+        const fresh = Object.fromEntries(uniqueExamIds.filter(id => configs[id] || cached[id]).map(id => [id, configs[id] || cached[id]]));
+        storageOperation('setItem', configCacheKey(currentUser.uid), JSON.stringify(fresh));
 
       } catch (error) {
         console.error("Lỗi khi tải dữ liệu:", error);
@@ -255,11 +270,15 @@ export default function StudentDashboard() {
           </div> : visibleHistory.length === 0 ? <div className="student-history-empty"><h3>Không tìm thấy bài làm</h3><p>Không có đề nào khớp “{historyQuery}”.</p><button onClick={() => setHistoryQuery('')}>Xóa tìm kiếm</button></div> :
             <ul className="student-history-list">
               {visibleHistory.map(sub => {
-                const config = examConfigs[sub.examId] || { limit: 1, attemptCount: 1, reviewSettings: { mode: 'never' } };
-                const limitReached = config.limit > 0 && config.attemptCount >= config.limit;
-                const settings = config.reviewSettings;
+                // No settings yet (first visit, still loading): say so instead of showing "locked".
+                const config = examConfigs[sub.examId];
+                const pending = !config;
+                // Attempts come from this history, so a cached limit is checked against today's count.
+                const attemptCount = submissions.filter(item => item.examId === sub.examId).length;
+                const limitReached = !pending && config.limit > 0 && Math.max(config.attemptCount || 0, attemptCount) >= config.limit;
+                const settings = config?.reviewSettings || {};
                 const openTime = timestampMillis(settings.time);
-                const reviewLocked = settings.mode === 'never' || (settings.mode === 'after_time' && (!openTime || now < openTime));
+                const reviewLocked = !pending && (settings.mode === 'never' || (settings.mode === 'after_time' && (!openTime || now < openTime)));
                 const date = timestampDate(sub.submittedAt);
                 return <li key={sub.id} className="student-history-item">
                   <div className="student-result-top">
@@ -270,8 +289,8 @@ export default function StudentDashboard() {
                   <div className="student-result-bottom">
                     <span className="student-correct-count">{sub.correctCount ?? '—'} / {sub.totalQuestions ?? '—'} câu đúng</span>
                     <div className="student-result-actions">
-                      {reviewLocked ? <span className="student-review-locked">Đang khóa</span> : <Link to={`/student/review/${sub.id}?from=student`}>Xem bài làm</Link>}
-                      <button onClick={() => navigate(`/student/exam/${sub.examId}`)} disabled={limitReached} aria-label={`Làm lại đề ${sub.examTitle}`} title={config.removed ? 'Giáo viên đã gỡ đề này' : limitReached ? 'Hết lượt làm bài' : 'Làm lại đề thi'}>{config.removed ? 'Đề đã gỡ' : limitReached ? 'Hết lượt' : 'Làm lại'}</button>
+                      {pending ? <span className="student-review-locked" role="status">Đang kiểm tra…</span> : reviewLocked ? <span className="student-review-locked">Đang khóa</span> : <Link to={`/student/review/${sub.id}?from=student`}>Xem bài làm</Link>}
+                      <button onClick={() => navigate(`/student/exam/${sub.examId}`)} disabled={pending || limitReached} aria-label={`Làm lại đề ${sub.examTitle}`} title={pending ? 'Đang tải cài đặt của đề' : config.removed ? 'Giáo viên đã gỡ đề này' : limitReached ? 'Hết lượt làm bài' : 'Làm lại đề thi'}>{config?.removed ? 'Đề đã gỡ' : limitReached ? 'Hết lượt' : 'Làm lại'}</button>
                       <button onClick={() => handleDeleteSubmission(sub.id)} className="student-remove-result text-action" aria-label={`Xóa bài làm ${sub.examTitle}`} title="Xóa khỏi lịch sử">Xóa</button>
                     </div>
                   </div>
