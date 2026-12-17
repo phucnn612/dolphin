@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Trash2 } from 'lucide-react';
+
 import { listExamProgress, removeExamProgress } from '../utils/examProgress';
 
 export default function InProgressExams({ userId, submissions }) {
@@ -42,13 +42,13 @@ export default function InProgressExams({ userId, submissions }) {
 
   if (error) return <p role="alert" className="student-data-alert">{error}</p>;
   if (!drafts.length) return null;
-  return <section aria-labelledby="in-progress-title" className="mb-6 rounded-2xl border border-blue-200 bg-blue-50 p-5">
+  return <section aria-labelledby="in-progress-title" className="mb-6 rounded border border-blue-200 bg-blue-50 p-5">
     <h2 id="in-progress-title" className="text-lg font-bold text-gray-900">Bài thi đang làm chưa xong</h2>
     <p className="mt-1 text-sm text-gray-600">Bản lưu trên trình duyệt này. Thời gian làm bài vẫn chạy khi bạn rời trang; hết giờ bài sẽ tự động được nộp.</p>
     <ul className="mt-4 space-y-3">
       {drafts.map(draft => {
         const title = draft.examTitle || `Bài thi ${draft.examId}`;
-        return <li key={draft.examId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4">
+        return <li key={draft.examId} className="flex flex-wrap items-center justify-between gap-3 rounded bg-white p-4">
           <div className="min-w-0">
             <h3 className="font-bold text-gray-900">{title}</h3>
             <p className="text-sm text-gray-600">{draft.expired ? 'Đã hết giờ · bài được tự động nộp với câu trả lời đã lưu'
@@ -56,10 +56,10 @@ export default function InProgressExams({ userId, submissions }) {
           </div>
           <div className="flex items-center gap-2">
             <button type="button" onClick={() => remove(draft)} title="Xóa khỏi danh sách" aria-label={`Xóa ${title} khỏi danh sách`}
-              className="flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-semibold text-gray-500 hover:bg-red-50 hover:text-red-600">
-              <Trash2 className="h-4 w-4" aria-hidden="true" /> Xóa
+              className="flex items-center gap-1 rounded px-3 py-2 text-sm font-semibold text-gray-500 hover:bg-red-50 hover:text-red-600">
+               Xóa
             </button>
-            <Link to={`/student/exam/${draft.examId}`} className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white">
+            <Link to={`/student/exam/${draft.examId}`} className="rounded bg-blue-600 px-4 py-2 font-semibold text-white">
               {draft.expired ? 'Xem kết quả' : draft.submissionAttempted ? 'Mở lại để nộp bài' : 'Tiếp tục làm bài'}
             </Link>
           </div>

@@ -1,6 +1,6 @@
-import { Plus, Trash2 } from 'lucide-react';
 
-const inputBase = 'px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-cyan-400 focus:border-transparent';
+
+const inputBase = 'px-3 py-2 text-sm bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-cyan-400 focus:border-transparent';
 const toNumber = (v) => (v === '' ? undefined : Number(v));
 
 /**
@@ -33,7 +33,7 @@ export default function ShortAnswerEditor({ question, onChange }) {
     };
 
     return (
-        <div className="space-y-4 p-4 bg-cyan-50/40 border border-cyan-200 rounded-xl text-sm">
+        <div className="space-y-4 p-4 bg-cyan-50/40 border border-cyan-200 rounded text-sm">
             <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-black uppercase tracking-wider text-cyan-800">Kiểu đáp án:</span>
                 {[{ value: 'text', label: 'Chữ' }, { value: 'number', label: 'Số' }].map((o) => (
@@ -42,7 +42,7 @@ export default function ShortAnswerEditor({ question, onChange }) {
                         type="button"
                         aria-pressed={(q.answerKind || 'text') === o.value}
                         onClick={() => onChange({ answerKind: o.value })}
-                        className={`text-xs px-3 py-1.5 rounded-lg font-bold transition-all ${(q.answerKind || 'text') === o.value ? 'bg-cyan-600 text-white shadow-sm' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
+                        className={`text-xs px-3 py-1.5 rounded font-bold  ${(q.answerKind || 'text') === o.value ? 'bg-cyan-600 text-white ' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'}`}
                     >
                         {o.label}
                     </button>
@@ -59,19 +59,19 @@ export default function ShortAnswerEditor({ question, onChange }) {
                             value={a}
                             onChange={(e) => setAnswer(i, e.target.value)}
                             inputMode={numeric ? 'decimal' : undefined}
-                            placeholder={numeric ? 'VD: 4096 hoặc 3,14' : 'VD: Hà Nội'}
+                            placeholder={numeric ? 'VD: 4096, 3,14 hoặc 1/2' : 'VD: Hà Nội'}
                             aria-label={`Đáp án ${i + 1}`}
                             className={`${inputBase} w-full min-w-0`}
                         />
                         {answers.length > 1 && (
-                            <button type="button" onClick={() => removeAnswer(i)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded" title="Xóa đáp án">
-                                <Trash2 className="w-4 h-4" />
+                            <button type="button" onClick={() => removeAnswer(i)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa đáp án">
+                                Xóa
                             </button>
                         )}
                     </div>
                 ))}
                 <button type="button" onClick={() => onChange({ acceptedAnswers: [...answers, ''] })} className="text-xs font-bold text-cyan-700 hover:text-cyan-900 flex items-center gap-1">
-                    <Plus className="w-3.5 h-3.5" /> Thêm cách viết khác
+                     Thêm cách viết khác
                 </button>
                 {!numeric && (
                     <label className="flex items-center gap-2 text-xs text-gray-600 cursor-pointer">
@@ -86,6 +86,7 @@ export default function ShortAnswerEditor({ question, onChange }) {
 
             {numeric && (
                 <div className="flex flex-wrap items-center gap-2">
+                    <label><input type="checkbox" checked={!!q.allowExpression} onChange={e=>onChange({allowExpression:e.target.checked})}/> Chấp nhận biểu thức số tương đương, ví dụ sqrt(9), 2^3 hoặc pi/2</label>
                     <span className="text-[11px] font-black uppercase tracking-wider text-gray-500">Sai số cho phép:</span>
                     <input
                         type="number"
@@ -101,7 +102,7 @@ export default function ShortAnswerEditor({ question, onChange }) {
                         value={q.toleranceMode || 'absolute'}
                         onChange={(e) => onChange({ toleranceMode: e.target.value })}
                         aria-label="Cách tính sai số"
-                        className="px-2 py-2 text-sm bg-white border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-cyan-400"
+                        className="px-2 py-2 text-sm bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-cyan-400"
                     >
                         <option value="absolute">± giá trị</option>
                         <option value="percent">± %</option>
@@ -151,8 +152,8 @@ export default function ShortAnswerEditor({ question, onChange }) {
                                 />
                             </>
                         )}
-                        <button type="button" onClick={() => removeUnit(i)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded" title="Xóa đơn vị">
-                            <Trash2 className="w-4 h-4" />
+                        <button type="button" onClick={() => removeUnit(i)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa đơn vị">
+                            Xóa
                         </button>
                     </div>
                 ))}
@@ -160,7 +161,7 @@ export default function ShortAnswerEditor({ question, onChange }) {
                     <p className="text-[11px] text-gray-500">Hệ số là giá trị của 1 đơn vị tính theo đơn vị gốc. VD: KB = 1, MB = 1024, GB = 1048576.</p>
                 )}
                 <button type="button" onClick={addUnit} className="text-xs font-bold text-cyan-700 hover:text-cyan-900 flex items-center gap-1">
-                    <Plus className="w-3.5 h-3.5" /> Thêm đơn vị
+                     Thêm đơn vị
                 </button>
             </div>
         </div>

@@ -1,7 +1,6 @@
 // src/firebase.js
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 
 // Thay thế block này bằng cấu hình thực tế từ Firebase Console của bạn
@@ -16,7 +15,7 @@ const firebaseConfig = {
 };
 
 // Khởi tạo Firebase
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 // The exam API on Vercel verifies this token; null when no site key is configured.
 export const appCheck = import.meta.env.VITE_APPCHECK_SITE_KEY
     ? initializeAppCheck(app, {
@@ -27,4 +26,4 @@ export const appCheck = import.meta.env.VITE_APPCHECK_SITE_KEY
 
 // Khởi tạo và export các dịch vụ để sử dụng sau này
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+// Firestore lives in ./firestore.js so the landing and login pages load without it.

@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Smartphone } from 'lucide-react';
+
 import ExamSecurityHelp from './ExamSecurityHelp';
 
 const LEVELS = [
@@ -22,7 +22,6 @@ export default function ExamSecurityOptions({ value, onChange, allowMobile = fal
                         : <ExamSecurityHelp htmlFor={`${id}-${level.value}`} label={level.label} level={level.value} existingExam={existingExam} />}
                     {level.value === 'strict' && value === 'strict' && onAllowMobileChange && (
                         <div className="exam-security-mobile" data-on={allowMobile}>
-                            <Smartphone size={18} aria-hidden="true" className="exam-security-mobile-icon" />
                             <div className="exam-security-mobile-text">
                                 <span id={`${id}-mobile`}>Cho phép điện thoại và máy tính bảng</span>
                                 <small id={`${id}-mobile-desc`}>
@@ -33,7 +32,7 @@ export default function ExamSecurityOptions({ value, onChange, allowMobile = fal
                             </div>
                             <button type="button" role="switch" aria-checked={allowMobile} aria-labelledby={`${id}-mobile`} aria-describedby={`${id}-mobile-desc`}
                                 disabled={disabled} onClick={() => onAllowMobileChange(!allowMobile)} className="toggle-control" data-on={allowMobile}>
-                                <span className="toggle-track"><span className="toggle-thumb" /></span>
+                                {allowMobile ? 'Bật' : 'Tắt'}
                             </button>
                         </div>
                     )}

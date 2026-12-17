@@ -1,5 +1,8 @@
+import { mediaService, attachMedia, sweepMedia } from './examMedia.js';
+import { identify, alignKeys, keyManager } from './keyManager.js';
+import { sheetQuestions } from './questionTypes.js';
 import { createHash } from 'node:crypto';
-import { id, fail, pick, examInfo, publicQuestions, publicDictionary, passwordHash, validateQuestions, attemptQuestions, validateAnswers, gradeExam, millis, reviewAllowed, authorizeStart, mergeViolations } from './policy.js';
+import { id, fail, pick, examInfo, publicQuestions, publicDictionary, passwordHash, validateQuestions, validatePaper, attemptQuestions, validateAnswers, gradeExam, millis, reviewAllowed, authorizeStart, mergeViolations } from './policy.js';
 
 export function createExamService(db, now = Date.now) {
   const ref = (collection, key) => db.collection(collection).doc(id(key));
@@ -14,14 +17,18 @@ export function createExamService(db, now = Date.now) {
     exam: { ...attempt.exam, questions: publicQuestions(attempt.questions), mathDictionary: publicDictionary(attempt.questions, attempt.mathDictionary) },
   });
   /** Grade `answers` and record the submission; the attempt is closed in the same transaction. */
-  const recordSubmission = (tx, r, attempt, { answers, violations, cheatCount, autoSubmitted = false }) => {
+  const recordSubmission = async (tx, r, attempt, { answers, violations, cheatCount, autoSubmitted = false }) => {
+    if (attempt.questions[0]?.sourceId !== undefined) {
+      const master = requireDoc(await tx.get(ref('examSecrets',attempt.examId)));
+      if (master.keyVersion) attempt.questions = alignKeys(attempt.questions,master.questions);
+    }
     const { score, correct, gradable } = gradeExam(attempt.questions, answers);
     const result = { submissionId: r.id, score, correctCount: correct, gradable, expired: now() > attempt.deadline, ...(autoSubmitted && { autoSubmitted }) };
     tx.set(ref('submissions', r.id), { schemaVersion: 2, examId: attempt.examId, teacherId: attempt.teacherId, examTitle: attempt.exam.title,
       studentId: attempt.studentId, studentName: attempt.studentName, shortId: attempt.shortId, attemptNumber: attempt.attemptNumber,
       score, correctCount: correct, totalQuestions: attempt.questions.length, cheatCount, violations,
       submittedAt: new Date(now()), securityLevel: attempt.exam.securityLevel || 'off', ...(autoSubmitted && { autoSubmitted }) });
-    tx.set(ref('submissionSecrets', r.id), { teacherId: attempt.teacherId, questions: attempt.questions, answers, mathDictionary: attempt.mathDictionary });
+    tx.set(ref('submissionSecrets', r.id), { teacherId: attempt.teacherId, ...(attempt.exam.originalPaper && { originalPaper: attempt.exam.originalPaper }), questions: attempt.questions, answers, mathDictionary: attempt.mathDictionary });
     tx.update(r, { status: 'submitted', answers, result, violations, cheatCount });
     return result;
   };
@@ -30,7 +37,7 @@ export function createExamService(db, now = Date.now) {
     const r = ref('attempts', attemptId), snap = await tx.get(r);
     const attempt = snap.exists ? snap.data() : null;
     if (attempt?.status !== 'active' || now() <= attempt.deadline) return null;
-    const result = recordSubmission(tx, r, attempt, {
+    const result = await recordSubmission(tx, r, attempt, {
       answers: attempt.answers || {}, violations: attempt.violations || [], cheatCount: attempt.cheatCount || 0, autoSubmitted: true,
     });
     return { ...result, examId: attempt.examId };
@@ -49,21 +56,25 @@ export function createExamService(db, now = Date.now) {
     return result;
   };
   return {
+    ...mediaService(db,now,stateId),
+    manageKeys: keyManager(db,ref,now),
     async checkMaintenance() {
       const config = (await db.collection('securityConfig').doc('exams').get()).data();
       if (config?.maintenance) fail('unavailable', 'Bài thi đang được bảo trì. Vui lòng thử lại sau.');
     },
-    async rateLimit(uid) {
-      const key = createHash('sha256').update(uid).digest('hex');
+    async rateLimit(uid,media='') {
+      const key = createHash('sha256').update(media ? media+':'+uid : uid).digest('hex');
       await db.runTransaction(async tx => {
         const r = ref('apiLimits', key), snapshot = await tx.get(r), old = snapshot.data();
         const time = now(), sameWindow = old && time - old.windowStart < 60000;
-        if (sameWindow && old.count >= 120) fail('resource-exhausted', 'Bạn thao tác quá nhanh. Vui lòng thử lại sau một phút.');
+        if (sameWindow && old.count >= (media ? 600 : 120)) fail('resource-exhausted', 'Bạn thao tác quá nhanh. Vui lòng thử lại sau một phút.');
         tx.set(r, { windowStart: sameWindow ? old.windowStart : time, count: sameWindow ? old.count + 1 : 1 });
       });
     },
     async publishExam(uid, input) {
       validateQuestions(input.questions);
+      const originalPaper = validatePaper(input);
+      const questions = identify(originalPaper ? sheetQuestions(input.questions,originalPaper) : input.questions);
       if (!String(input.title || '').trim() || !Number.isFinite(input.duration) || input.duration <= 0 || input.duration > 1440) fail('invalid-argument', 'Tên đề hoặc thời lượng không hợp lệ.');
       if (!Number.isInteger(input.attemptLimit) || input.attemptLimit < 0) fail('invalid-argument', 'Giới hạn lượt thi không hợp lệ.');
       for (const key of ['startDate', 'endDate']) if (input[key] && !Number.isFinite(millis(input[key]))) fail('invalid-argument', 'Ngày mở/đóng đề không hợp lệ.');
@@ -75,10 +86,12 @@ export function createExamService(db, now = Date.now) {
       // The phone switch only exists under Cấp 2; any other level stores it as off.
       metadata.allowMobile = metadata.securityLevel === 'strict' && metadata.allowMobile === true;
       const profile = requireDoc(await ref('users', uid).get());
+      await attachMedia(db,batch,uid,r.id,questions,originalPaper,now);
       batch.set(r, { ...metadata, teacherId: uid, teacherName: profile.displayName || 'Giáo viên', schemaVersion: 2,
-        questionCount: input.questions.length, questions: publicQuestions(input.questions), hasPassword: !!input.password, createdAt: new Date(now()), archived: false });
-      batch.set(ref('examSecrets', r.id), { teacherId: uid, questions: input.questions, mathDictionary: input.mathDictionary || {}, passwordHash: passwordHash(input.password), imageDeleteUrls: input.imageDeleteUrls || [] });
+        questionCount: input.questions.length, questions: publicQuestions(questions), hasPassword: !!input.password, createdAt: new Date(now()), archived: false });
+      batch.set(ref('examSecrets', r.id), { teacherId: uid, ...(originalPaper && { originalPaper }), questions, mathDictionary: originalPaper ? {} : input.mathDictionary || {}, passwordHash: passwordHash(input.password), imageDeleteUrls: input.imageDeleteUrls || [] });
       await batch.commit();
+      if(db.getAll) await sweepMedia(db,now).catch(()=>{}); // best effort, publication already committed
       return { examId: r.id };
     },
     async getExamInfo(uid, { examId }) {
@@ -112,7 +125,8 @@ export function createExamService(db, now = Date.now) {
         const startedAt = now(), end = millis(exam.endDate);
         const attempt = { examId: input.examId, studentId: uid, teacherId: exam.teacherId, studentName: String(input.studentName || profile.displayName || '').trim().slice(0, 200),
           shortId: profile.shortId || 'N/A', status: 'active', startedAt, deadline: Math.min(startedAt + exam.duration * 60000, end || Infinity),
-          attemptNumber: state.count + 1, exam: examInfo(exam), questions: attemptQuestions(exam, secrets.questions), mathDictionary: secrets.mathDictionary || {}, answers: {}, revision: 0 };
+          attemptNumber: state.count + 1, exam: { ...examInfo(exam), ...(secrets.originalPaper && { originalPaper: secrets.originalPaper }) },
+          questions: attemptQuestions(exam, secrets.questions), mathDictionary: secrets.mathDictionary || {}, answers: {}, revision: 0 };
         tx.set(newRef, attempt);
         tx.set(stateRef, { count: state.count + 1, activeId: newRef.id });
         return publicAttempt(attempt, newRef.id);
@@ -173,7 +187,12 @@ export function createExamService(db, now = Date.now) {
       const summary = { ...pick(sub, ['schemaVersion', 'examId', 'teacherId', 'examTitle', 'studentId', 'studentName', 'shortId', 'attemptNumber', 'score', 'correctCount', 'totalQuestions', 'cheatCount', 'securityLevel']), submittedAt: millis(sub.submittedAt) };
       if (!reviewAllowed(exam, uid, now())) return { submission: summary, exam: examInfo(exam), locked: true };
       const secret = requireDoc(await ref('submissionSecrets', submissionId).get());
-      return { submission: { ...summary, examSnapshot: secret.questions, answers: secret.answers, mathDictionary: secret.mathDictionary }, exam: examInfo(exam), locked: false };
+      const examSnapshot=secret.questions.map(question=>{
+        const row={...question};
+        delete row.sourceId;delete row.optionIds;delete row.choiceIds;
+        return row;
+      });
+      return { submission: { ...summary, ...(secret.originalPaper && { originalPaper: secret.originalPaper }), examSnapshot, answers: secret.answers, mathDictionary: secret.mathDictionary }, exam: examInfo(exam), locked: false };
     },
     async deleteExam(uid, { examId }) {
       await db.runTransaction(async tx => {

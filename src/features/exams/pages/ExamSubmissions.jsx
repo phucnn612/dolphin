@@ -1,3 +1,4 @@
+import KeyReview from '../components/KeyReview';
 import { withTimeout, timestampDate, timestampMillis } from '@/shared/utils/runtimeSafety';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { ownsExam, accessErrorMessage } from '../utils/examAccess';
@@ -9,19 +10,17 @@ const violationLines = (sub) => normalizeViolations(sub.violations)
     .map(v => `${VIOLATION_LABELS[v.code]} · ${v.awayMs == null ? 'không rõ thời gian' : formatAway(v.awayMs)}`);
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
-import { db } from "@/shared/config/firebase";
+import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocsFromServer, deleteDoc, doc, getDocFromServer } from "firebase/firestore";
-import { Trash2, Eye, Download, ChevronLeft } from "lucide-react";
+
 import TeacherSidebar from '../components/TeacherSidebar';
 import AccountMenu from '@/shared/components/AccountMenu';
 
 const getAttemptNumber = (sub, allSubs) => {
     if (sub.attemptNumber !== undefined) return sub.attemptNumber;
-    
     const studentSubs = allSubs
         .filter(s => sub.studentId ? s.studentId === sub.studentId : !s.studentId && s.studentName === sub.studentName)
         .sort((a, b) => timestampMillis(a.submittedAt) - timestampMillis(b.submittedAt));
-        
     const index = studentSubs.findIndex(s => s.id === sub.id);
     return index !== -1 ? index + 1 : 1;
 };
@@ -66,7 +65,6 @@ export default function ExamSubmissions() {
             for (const docSnap of querySnapshot.docs) {
                 const data = docSnap.data();
                 const subId = docSnap.id;
-                
                 subs.push({ id: subId, ...data });
             }
 
@@ -86,8 +84,9 @@ export default function ExamSubmissions() {
 
     useEffect(() => {
         let active = true;
+        const generation = fetchGeneration;
         Promise.resolve().then(() => { if (active) fetchSubmissions(); });
-        return () => { active = false; fetchGeneration.current++; };
+        return () => { active = false; generation.current++; };
     }, [fetchSubmissions]);
 
     const handleDeleteSubmission = async (id) => {
@@ -118,7 +117,6 @@ export default function ExamSubmissions() {
         // 2. Chuyển đổi mảng dữ liệu thành các dòng văn bản CSV
         const rows = submissions.map((sub, index) => {
             const time = timestampDate(sub.submittedAt)?.toLocaleString("vi-VN") || "Khong xac dinh";
-            
             const rowData = [
                 index + 1,
                 `"${String(sub.shortId || 'N/A').replace(/"/g, '""')}"`,
@@ -167,7 +165,7 @@ export default function ExamSubmissions() {
             <TeacherSidebar />
             <div className="flex-1 flex flex-col min-w-0">
                 <header className="border-b border-gray-200 bg-white sticky top-0 z-40 px-8 py-4 flex justify-between items-center gap-4">
-                    <nav aria-label="Vị trí" className="workspace-crumbs"><Link to="/teacher/exams" className="flex items-center gap-1 text-blue-600"><ChevronLeft size={16} /> Đề thi của tôi</Link></nav>
+                    <nav aria-label="Vị trí" className="workspace-crumbs"><Link to="/teacher/exams" className="flex items-center gap-1 text-blue-600"> Đề thi của tôi</Link></nav>
                     <AccountMenu className="workspace-account" />
                 </header>
                 <section className="workspace-main teacher-workspace teacher-submissions w-full mx-auto">
@@ -185,7 +183,7 @@ export default function ExamSubmissions() {
                             onClick={handleExportCSV}
                             className="teacher-primary-action"
                         >
-                            <Download size={18} /> Xuất bảng điểm (CSV)
+                             Xuất bảng điểm (CSV)
                         </button>
                     )}
                     <Link
@@ -197,8 +195,9 @@ export default function ExamSubmissions() {
                 </div>
             </div>
 
+            {!loadError && exam && <KeyReview key={accessKey} examId={examId} submissions={submissions} refresh={fetchSubmissions}/>}
             {submissions.length === 0 && !loadError ? (
-                <div className="text-center py-10 bg-gray-50 rounded-lg border border-dashed border-gray-300">
+                <div className="text-center py-10 bg-gray-50 rounded border border-dashed border-gray-300">
                     <p className="text-gray-500 text-lg">Chưa có học sinh nào nộp bài cho đề thi này.</p>
                 </div>
             ) : (
@@ -218,7 +217,7 @@ export default function ExamSubmissions() {
                         </thead>
                         <tbody>
                             {submissions.map((sub, index) => (
-                                <tr key={sub.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
+                                <tr key={sub.id} className="border-b border-gray-100 hover:bg-gray-50">
                                     <td data-label="Hạng" className="p-4 font-bold text-gray-500">#{index + 1}</td>
                                     <td data-label="Học sinh" className="p-4 font-semibold text-gray-800">
                                         {sub.studentName} {sub.shortId && <span className="text-gray-400 font-normal ml-1 text-sm">#{sub.shortId}</span>}
@@ -227,7 +226,7 @@ export default function ExamSubmissions() {
                                         Lần {getAttemptNumber(sub, submissions)}
                                     </td>
                                     <td data-label="Điểm số" className="p-4">
-                                        <span className="px-3 py-1 bg-green-100 text-green-700 font-bold rounded-full">
+                                        <span className="px-3 py-1 bg-green-100 text-green-700 font-bold rounded">
                                             {sub.score} / 10
                                         </span>
                                     </td>
@@ -239,7 +238,7 @@ export default function ExamSubmissions() {
                                             {sub.cheatCount > 0 ? (
                                                 <div className="flex flex-col items-start gap-1">
                                                     <span className="px-2 py-1 bg-red-100 text-red-700 font-semibold rounded text-sm whitespace-nowrap">
-                                                        ⚠️ Thoát tab {sub.cheatCount} lần
+                                                        Thoát tab {sub.cheatCount} lần
                                                     </span>
                                                     {violationLines(sub).length > 0 && (
                                                         <details className="text-xs text-gray-600">
@@ -252,7 +251,7 @@ export default function ExamSubmissions() {
                                                 </div>
                                             ) : (
                                                 <span className="px-2 py-1 bg-green-100 text-green-700 font-semibold rounded text-sm">
-                                                    ✅ Hợp lệ
+                                                    Hợp lệ
                                                 </span>
                                             )}
                                         </td>
@@ -262,19 +261,19 @@ export default function ExamSubmissions() {
                                         {sub.autoSubmitted && <span className="block text-xs text-amber-700" title="Học sinh không nộp trước khi hết giờ; hệ thống nộp các câu trả lời đã lưu.">Tự động nộp (hết giờ)</span>}
                                     </td>
                                     <td data-label="Thao tác" className="p-4 text-right flex items-center justify-end gap-2">
-                                        <Link 
+                                        <Link
                                             to={`/student/review/${sub.id}?from=teacher`}
-                                            className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition inline-block"
+                                            className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded inline-block text-action"
                                             title="Xem chi tiết bài làm"
                                         >
-                                            <Eye className="w-4 h-4" />
+                                            Xem bài
                                         </Link>
-                                        <button 
+                                        <button
                                             onClick={() => handleDeleteSubmission(sub.id)}
-                                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded text-action"
                                             title="Xóa kết quả"
                                         >
-                                            <Trash2 className="w-4 h-4" />
+                                            Xóa
                                         </button>
                                     </td>
                                 </tr>

@@ -2,7 +2,7 @@ import { withTimeout } from '@/shared/utils/runtimeSafety';
 import { recalculateSubmission } from '../services/examApi';
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { db } from "@/shared/config/firebase";
+import { db } from "@/shared/config/firestore";
 import {
   collection,
   query,
@@ -10,15 +10,6 @@ import {
   getDocs,
 } from "firebase/firestore";
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import {
-  RefreshCw,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowLeft,
-  Loader2,
-  ShieldCheck,
-  FileText,
-} from "lucide-react";
 
 export default function RecalculateScores() {
   const { currentUser } = useAuth();
@@ -151,17 +142,15 @@ export default function RecalculateScores() {
     <div className="min-h-screen bg-[#f8fafc] py-10 px-6">
       <div className="max-w-4xl mx-auto">
         {/* Header */}
-        <div className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100 mb-8">
+        <div className="bg-white rounded p-8 border border-gray-100 mb-8">
           <button
             onClick={() => (location.key !== 'default' ? navigate(-1) : navigate('/teacher/exams', { replace: true }))}
-            className="text-blue-600 hover:text-blue-800 text-sm font-bold flex items-center gap-1 transition-colors mb-4"
+            className="text-blue-600 hover:text-blue-800 text-sm font-bold flex items-center gap-1 mb-4"
           >
-            <ArrowLeft className="w-4 h-4" /> Quay lại
+             Quay lại
           </button>
           <div className="flex items-center gap-4">
-            <div className="w-14 h-14 bg-gradient-to-br from-amber-400 to-orange-500 rounded-2xl flex items-center justify-center shadow-lg shadow-orange-200">
-              <RefreshCw className="w-7 h-7 text-white" />
-            </div>
+
             <div>
               <h1 className="text-2xl font-black text-gray-900">
                 Chấm lại điểm bài kiểm tra
@@ -175,8 +164,8 @@ export default function RecalculateScores() {
         </div>
 
         {/* Info Box */}
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 mb-8 flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+        <div className="bg-amber-50 border border-amber-200 rounded p-5 mb-8 flex items-start gap-3">
+
           <div className="text-sm text-amber-800">
             <p className="font-bold mb-1">Lỗi đã được khắc phục bao gồm:</p>
             <ul className="list-disc ml-4 space-y-1 text-amber-700">
@@ -201,9 +190,9 @@ export default function RecalculateScores() {
           <div className="text-center">
             <button
               onClick={handleScan}
-              className="px-8 py-4 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-black text-lg rounded-2xl transition-all shadow-xl shadow-blue-200 flex items-center gap-3 mx-auto"
+              className="px-8 py-4 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-black text-lg rounded flex items-center gap-3 mx-auto"
             >
-              <FileText className="w-5 h-5" />
+
               Quét tất cả bài nộp
             </button>
             <p className="text-xs text-gray-400 mt-3">
@@ -216,7 +205,7 @@ export default function RecalculateScores() {
         {/* Loading */}
         {status === "loading" && (
           <div className="text-center py-16">
-            <Loader2 className="w-12 h-12 text-blue-600 animate-spin mx-auto mb-4" />
+
             <p className="text-gray-500 font-bold">
               Đang quét và chấm lại điểm...
             </p>
@@ -230,9 +219,9 @@ export default function RecalculateScores() {
         {status === "done" && summary && (
           <>
             {/* Summary Card */}
-            <div className="bg-white rounded-3xl p-8 shadow-sm border border-gray-100 mb-6">
+            <div className="bg-white rounded p-8 border border-gray-100 mb-6">
               <div className="flex flex-wrap items-center gap-6 justify-center">
-                <div className="text-center px-6 py-4 bg-blue-50 rounded-2xl border border-blue-100 min-w-[140px]">
+                <div className="text-center px-6 py-4 bg-blue-50 rounded border border-blue-100 min-w-[140px]">
                   <p className="text-[10px] font-black text-blue-500 uppercase tracking-widest mb-1">
                     Đã quét
                   </p>
@@ -242,7 +231,7 @@ export default function RecalculateScores() {
                   <p className="text-[10px] text-blue-400 font-bold">bài nộp</p>
                 </div>
                 <div
-                  className={`text-center px-6 py-4 rounded-2xl border min-w-[140px] ${
+                  className={`text-center px-6 py-4 rounded border min-w-[140px] ${
                     summary.changed > 0
                       ? "bg-red-50 border-red-100"
                       : "bg-emerald-50 border-emerald-100"
@@ -276,7 +265,7 @@ export default function RecalculateScores() {
 
               {summary.changed === 0 && (
                 <div className="mt-6 text-center flex flex-col items-center gap-2">
-                  <ShieldCheck className="w-10 h-10 text-emerald-500" />
+
                   <p className="text-emerald-700 font-bold text-lg">
                     Tất cả điểm đều chính xác!
                   </p>
@@ -294,7 +283,7 @@ export default function RecalculateScores() {
                   {results.map((r) => (
                     <div
                       key={r.id}
-                      className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 flex items-center gap-4"
+                      className="bg-white rounded p-5 border border-gray-100 flex items-center gap-4"
                     >
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-bold text-gray-900 truncate">
@@ -304,14 +293,14 @@ export default function RecalculateScores() {
                           {r.examTitle}
                         </p>
                         {r.hasMultiple && (
-                          <span className="inline-block mt-1 text-[9px] font-black px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">
+                          <span className="inline-block mt-1 text-[9px] font-black px-2 py-0.5 rounded bg-purple-100 text-purple-700">
                             Có câu "Chọn nhiều"
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         {/* Old Score */}
-                        <div className="text-center px-3 py-2 bg-red-50 rounded-xl border border-red-100 min-w-[70px]">
+                        <div className="text-center px-3 py-2 bg-red-50 rounded border border-red-100 min-w-[70px]">
                           <p className="text-[8px] font-black text-red-400 uppercase">
                             Điểm cũ
                           </p>
@@ -325,7 +314,7 @@ export default function RecalculateScores() {
                         {/* Arrow */}
                         <span className="text-gray-300 text-lg font-bold">→</span>
                         {/* New Score */}
-                        <div className="text-center px-3 py-2 bg-emerald-50 rounded-xl border border-emerald-100 min-w-[70px]">
+                        <div className="text-center px-3 py-2 bg-emerald-50 rounded border border-emerald-100 min-w-[70px]">
                           <p className="text-[8px] font-black text-emerald-400 uppercase">
                             Điểm mới
                           </p>
@@ -347,20 +336,20 @@ export default function RecalculateScores() {
                     <button
                       onClick={handleUpdate}
                       disabled={isUpdating}
-                      className={`px-8 py-4 font-black text-lg rounded-2xl transition-all shadow-xl flex items-center gap-3 mx-auto ${
+                      className={`px-8 py-4 font-black text-lg rounded   flex items-center gap-3 mx-auto ${
                         isUpdating
                           ? "bg-gray-400 cursor-not-allowed text-white"
-                          : "bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-emerald-200"
+                          : "bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white "
                       }`}
                     >
                       {isUpdating ? (
                         <>
-                          <Loader2 className="w-5 h-5 animate-spin" />
+
                           Đang cập nhật...
                         </>
                       ) : (
                         <>
-                          <CheckCircle2 className="w-5 h-5" />
+
                           Cập nhật điểm cho {results.length} bài nộp
                         </>
                       )}
@@ -371,7 +360,7 @@ export default function RecalculateScores() {
                   </div>
                 ) : (
                   <div className="text-center py-6">
-                    <ShieldCheck className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
+
                     <p className="text-emerald-700 font-bold text-lg">
                       Đã cập nhật xong!
                     </p>
@@ -392,7 +381,7 @@ export default function RecalculateScores() {
                   setSummary(null);
                   setUpdateDone(false);
                 }}
-                className="text-sm text-gray-500 hover:text-gray-700 font-bold transition-colors"
+                className="text-sm text-gray-500 hover:text-gray-700 font-bold"
               >
                 ← Quét lại
               </button>

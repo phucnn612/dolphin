@@ -1,5 +1,5 @@
 import { htmlToPlain } from '../../../shared/utils/richText.js';
-import { parseNumber, questionProblem } from '../../../../functions/questionTypes.js';
+import { numericValue, questionProblem } from '../../../../functions/questionTypes.js';
 
 export const TYPE_OPTIONS = [
     { value: 'single', label: 'Trắc nghiệm (1 đáp án)' },
@@ -25,7 +25,7 @@ export const TYPE_LABELS = {
 /** Types whose `options` are answer choices shown as a list (single, multiple, true/false). */
 export const hasOptionList = (type) => !['essay', 'short_answer', 'dropdown'].includes(type || 'single');
 
-const SHORT_ANSWER_FIELDS = ['answerKind', 'acceptedAnswers', 'tolerance', 'toleranceMode', 'caseSensitive', 'units', 'correctUnit', 'unitFactors'];
+const SHORT_ANSWER_FIELDS = ['answerKind', 'allowExpression', 'acceptedAnswers', 'tolerance', 'toleranceMode', 'caseSensitive', 'units', 'correctUnit', 'unitFactors'];
 export const EMPTY_SHORT_ANSWER = { answerKind: 'text', acceptedAnswers: [''] };
 /** Dropdown questions: `options` are the rows, `choices` the list every row picks from, `correctAnswer` one choice per row. */
 export const EMPTY_DROPDOWN = { options: ['', ''], choices: ['', ''], correctAnswer: [null, null], scoringMethod: 'partial' };
@@ -38,7 +38,7 @@ function shortAnswerIssues(q) {
     const answers = filledAnswers(q);
     const numeric = q.answerKind === 'number';
     if (!answers.length) issues.push('Chưa nhập đáp án đúng');
-    else if (numeric && answers.some((a) => !Number.isFinite(parseNumber(a)))) issues.push('Đáp án phải là số');
+    else if (numeric && answers.some((a) => !Number.isFinite(numericValue(a,q.allowExpression)))) issues.push('Đáp án phải là số');
     if (numeric && q.tolerance !== undefined && !(Number.isFinite(q.tolerance) && q.tolerance >= 0)) issues.push('Sai số không hợp lệ');
     const units = Array.isArray(q.units) ? q.units : [];
     if (units.length) {
@@ -82,9 +82,9 @@ export function getQuestionIssues(q) {
     if (options.length < 2 && type !== 'multi_true_false') issues.push('Cần ít nhất 2 đáp án');
     const empty = options.map((o, i) => (hasText(o) ? null : String.fromCharCode(65 + i))).filter(Boolean);
     if (empty.length) issues.push(`Đáp án ${empty.join(', ')} trống`);
-    if (type === 'multiple' && (!Array.isArray(q.correctAnswer) || q.correctAnswer.length === 0)) issues.push('Chưa chọn đáp án đúng');
+    if (type === 'multiple' && (!Array.isArray(q.correctAnswer) || !q.correctAnswer.length || q.correctAnswer.some(i => !Number.isInteger(i) || i < 0 || i >= options.length))) issues.push('Chưa chọn đáp án đúng hợp lệ');
     if ((type === 'single' || type === 'true_false') && !(typeof q.correctAnswer === 'number' && q.correctAnswer >= 0 && q.correctAnswer < options.length)) issues.push('Đáp án đúng không hợp lệ');
-    if (type === 'multi_true_false' && (!Array.isArray(q.correctAnswer) || q.correctAnswer.length !== options.length)) issues.push('Thiếu Đúng/Sai cho một số ý');
+    if (type === 'multi_true_false' && (!options.length || !Array.isArray(q.correctAnswer) || q.correctAnswer.length !== options.length || options.some((_, i) => typeof q.correctAnswer[i] !== 'boolean'))) issues.push('Thiếu Đúng/Sai cho một số ý');
     return issues;
 }
 
@@ -97,6 +97,7 @@ export function normalizeShortAnswer(q) {
     if (q?.type !== 'short_answer') return q;
     const next = { ...q, answerKind: q.answerKind === 'number' ? 'number' : 'text', acceptedAnswers: filledAnswers(q), options: [] };
     delete next.correctAnswer;
+    if(next.answerKind!=='number')delete next.allowExpression;
     if (next.answerKind === 'number') delete next.caseSensitive;
     else { delete next.tolerance; delete next.toleranceMode; delete next.unitFactors; }
     if (!next.caseSensitive) delete next.caseSensitive;

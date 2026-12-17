@@ -1,0 +1,264 @@
+{
+  "type": "synthetic",
+  "metric": "median in ms, pass per generated sample",
+  "groups": {
+    "word": {
+      "total": 200,
+      "pass": 200,
+      "held": 40,
+      "passedHeld": 40,
+      "median": 6,
+      "choices": 200,
+      "stem": 200,
+      "key": 200,
+      "count": 200,
+      "structure": 200
+    },
+    "math": {
+      "total": 200,
+      "pass": 200,
+      "held": 40,
+      "passedHeld": 40,
+      "median": 9,
+      "choices": 200,
+      "stem": 200,
+      "key": 200,
+      "count": 200,
+      "structure": 200
+    },
+    "pdf": {
+      "total": 200,
+      "pass": 200,
+      "held": 40,
+      "passedHeld": 40,
+      "median": 508,
+      "choices": 200,
+      "stem": 200,
+      "key": 200,
+      "count": 200,
+      "structure": 200
+    },
+    "scan": {
+      "total": 200,
+      "pass": 194,
+      "held": 40,
+      "passedHeld": 37,
+      "median": 1647,
+      "choices": 194,
+      "stem": 200,
+      "key": 200,
+      "count": 200,
+      "structure": 200
+    },
+    "photo": {
+      "total": 100,
+      "pass": 96,
+      "held": 20,
+      "passedHeld": 19,
+      "median": 1094,
+      "choices": 96,
+      "stem": 100,
+      "key": 100,
+      "count": 100,
+      "structure": 100
+    },
+    "group": {
+      "total": 100,
+      "pass": 100,
+      "held": 20,
+      "passedHeld": 20,
+      "median": 6,
+      "choices": 100,
+      "stem": 100,
+      "key": 100,
+      "count": 100,
+      "structure": 100
+    },
+    "total": {
+      "total": 1000,
+      "pass": 990,
+      "held": 200,
+      "passedHeld": 196,
+      "median": 398,
+      "choices": 990,
+      "stem": 1000,
+      "key": 1000,
+      "count": 1000,
+      "structure": 1000
+    }
+  },
+  "failures": [
+    {
+      "kind": "scan",
+      "i": 15,
+      "actual": [
+        [
+          0,
+          [
+            "132",
+            "133",
+            "",
+            "135",
+            "",
+            "",
+            "134"
+          ]
+        ]
+      ],
+      "holdout": false
+    },
+    {
+      "kind": "scan",
+      "i": 159,
+      "actual": [
+        [
+          0,
+          [
+            "420",
+            "421",
+            "",
+            "423",
+            "",
+            "",
+            "422"
+          ]
+        ]
+      ],
+      "holdout": true
+    },
+    {
+      "kind": "photo",
+      "i": 21,
+      "actual": [
+        [
+          2,
+          [
+            "146",
+            "147<br>CƠ. 144",
+            "",
+            "145"
+          ]
+        ]
+      ],
+      "holdout": false
+    },
+    {
+      "kind": "scan",
+      "i": 1,
+      "actual": [
+        [
+          2,
+          [
+            "106",
+            "107",
+            "",
+            "105",
+            "",
+            "",
+            "104"
+          ]
+        ]
+      ],
+      "holdout": false
+    },
+    {
+      "kind": "scan",
+      "i": 4,
+      "actual": [
+        [
+          1,
+          [
+            "113",
+            "110",
+            "1M",
+            "112"
+          ]
+        ]
+      ],
+      "holdout": true
+    },
+    {
+      "kind": "photo",
+      "i": 4,
+      "actual": [
+        [
+          1,
+          [
+            "113",
+            "110",
+            "11",
+            "112"
+          ]
+        ]
+      ],
+      "holdout": true
+    },
+    {
+      "kind": "photo",
+      "i": 16,
+      "actual": [
+        [
+          1,
+          [
+            "137",
+            "134",
+            "",
+            "136",
+            "",
+            "",
+            "135"
+          ]
+        ]
+      ],
+      "holdout": false
+    },
+    {
+      "kind": "photo",
+      "i": 43,
+      "actual": [
+        [
+          0,
+          [
+            "188",
+            "169",
+            "190",
+            "191"
+          ]
+        ]
+      ],
+      "holdout": false
+    },
+    {
+      "kind": "scan",
+      "i": 92,
+      "actual": [
+        [
+          1,
+          [
+            "289",
+            "266",
+            "287",
+            "288"
+          ]
+        ]
+      ],
+      "holdout": false
+    },
+    {
+      "kind": "scan",
+      "i": 104,
+      "actual": [
+        [
+          1,
+          [
+            "313",
+            "310",
+            "31",
+            "312"
+          ]
+        ]
+      ],
+      "holdout": true
+    }
+  ]
+}

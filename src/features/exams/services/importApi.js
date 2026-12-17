@@ -15,17 +15,22 @@ const toBase64 = (buffer) => {
 };
 
 /** Scanned PDF / photo of an exam → { text, warnings }: text in Dolphin's import format, for the preview. */
-export async function extractDocument(file) {
+export async function extractDocument(file, { mode = 'document', signal } = {}) {
     if (file.size > AI_MAX_BYTES) throw apiError('invalid-argument', 'File quá lớn để trích xuất bằng AI (tối đa 3 MB). Hãy tách bớt trang.');
+    return request({mode,mimeType:file.type || (/\.pdf$/i.test(file.name)?'application/pdf':''), data:toBase64(await file.arrayBuffer())},signal);
+}
+export function classify(stems){
+    return request({mode:'difficulty',stems});
+}
+async function request(payload,signal){
     const user = auth.currentUser;
     if (!user) throw apiError('unauthenticated', 'Vui lòng đăng nhập.');
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` };
     if (appCheck) headers['X-Firebase-AppCheck'] = (await getToken(appCheck, false)).token;
-    const mimeType = file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : '');
     let response;
     try {
         response = await fetch('/api/import/extractDocument', {
-            method: 'POST', headers, body: JSON.stringify({ mimeType, data: toBase64(await file.arrayBuffer()) }), signal: AbortSignal.timeout(90000),
+            method: 'POST', headers, body: JSON.stringify(payload), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(90000)]) : AbortSignal.timeout(90000),
         });
     } catch {
         throw apiError('unavailable', 'Không kết nối được máy chủ hoặc AI phản hồi quá lâu. Vui lòng thử lại.');

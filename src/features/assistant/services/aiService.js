@@ -40,7 +40,7 @@ TÍNH NĂNG DÀNH CHO GIÁO VIÊN (Khu Giáo viên - /teacher)
    - 3 cách nhập câu hỏi:
      + Soạn thủ công: Chọn loại câu hỏi → Nhập nội dung → Thêm đáp án → Chọn đáp án đúng → Nhấn "Thêm câu hỏi".
      + Dán văn bản (Text): Dán nội dung đề thi vào ô text, hệ thống tự động bóc tách câu hỏi.
-     + Upload file: Hỗ trợ file Word (.docx) và PDF. Hệ thống tự động đọc và nhận diện câu hỏi, bao gồm cả công thức toán học.
+     + Upload file: Hỗ trợ Word (.docx), Excel (.xlsx), LaTeX (.tex), PDF, TXT và Markdown. Trong Nhập tài liệu có file Excel mẫu. Kiểm tra câu hỏi và bổ sung đáp án còn thiếu trong bản xem trước rồi xác nhận.
 
 2. CÀI ĐẶT NÂNG CAO:
    - Thời gian làm bài (phút).
@@ -113,7 +113,7 @@ Q: Tôi quên mật khẩu, phải làm sao?
 A: Dolphin không có mật khẩu riêng. Nếu quên mật khẩu Google, hãy dùng tính năng khôi phục của Google tại accounts.google.com.
 
 Q: Giáo viên tạo đề thi như thế nào?
-A: Vào Khu Giáo viên → Nhấn "Tạo đề mới" → Chọn cách nhập (soạn thủ công, dán text, hoặc upload file Word/PDF) → Thiết lập cài đặt nâng cao → Nhấn "Tạo đề thi".
+A: Vào Khu Giáo viên → Nhấn "Tạo đề mới" → Chọn cách nhập (soạn thủ công, dán text, hoặc nhập tài liệu Word, Excel, LaTeX, PDF, TXT hoặc Markdown) → Thiết lập cài đặt nâng cao → Nhấn "Tạo đề thi".
 
 Q: Học sinh vào thi bằng cách nào?
 A: Vào Khu Học sinh → Dán link bài thi hoặc nhập mã đề thi vào ô tìm kiếm → Nhấn "Vào thi".

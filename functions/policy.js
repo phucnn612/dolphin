@@ -1,5 +1,5 @@
 import { randomInt, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { PUBLIC_QUESTION_FIELDS, questionProblem, answerShapeOk, scoreAnswers, shuffleQuestionOptions } from './questionTypes.js';
+import { PUBLIC_QUESTION_FIELDS, scorePlanError, questionProblem, answerShapeOk, scoreAnswers, shuffleQuestionOptions } from './questionTypes.js';
 
 export class ExamError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -59,6 +59,8 @@ export function checkPassword(password, stored) {
 }
 export function validateQuestions(questions) {
   if (!Array.isArray(questions) || !questions.length || questions.length > 500) fail('invalid-argument', 'Danh sách câu hỏi không hợp lệ.');
+  const planError = scorePlanError(questions);
+  if (planError) fail('invalid-argument', planError);
   questions.forEach(q => {
     const problem = questionProblem(q);
     if (problem === 'type') fail('invalid-argument', 'Câu hỏi không hợp lệ.');
@@ -70,10 +72,46 @@ function shuffle(values, random = randomInt) {
   for (let i = copy.length - 1; i > 0; i--) { const j = random(i + 1); [copy[i], copy[j]] = [copy[j], copy[i]]; }
   return copy;
 }
+// Only approved page URLs and the 1-based question map can reach attempts.
+export function validatePaper({ originalPaper, questions, shuffleQuestions, shuffleOptions, examFlow }) {
+  if (originalPaper == null) {
+    if (questions.some(q => q.sheetOnly)) fail('invalid-argument', 'Phiếu trả lời cần có ảnh đề.');
+    return null;
+  }
+  const { pages, starts } = originalPaper;
+  if (shuffleQuestions || shuffleOptions || examFlow?.mode !== 'all')
+    fail('invalid-argument', 'Đề nguyên bản phải giữ nguyên thứ tự câu và phương án.');
+  if (!Array.isArray(pages) || !pages.length || pages.length > 200 ||
+      !pages.every(url => typeof url === 'string' && url.length <= 512 && (/^https:\/\/i\.ibb\.co\/[\w-]+\/[\w.%-]+$/i.test(url) || /^https:\/\/dolphin\.invalid\/media\/[A-Za-z0-9]{20}$/.test(url))) ||
+      !Array.isArray(starts) || starts.length !== questions.length ||
+      !starts.every(page => Number.isInteger(page) && page > 0 && page <= pages.length))
+    fail('invalid-argument', 'Ảnh trang hoặc vị trí câu trên đề nguyên bản không hợp lệ.');
+  return {pages,starts};
+}
+
 export function attemptQuestions(exam, questions, random = randomInt) {
   let result = structuredClone(questions);
-  if (exam.shuffleQuestions) result = shuffle(result, random);
-  if (exam.shuffleOptions) result = result.map(q => shuffleQuestionOptions(q, values => shuffle(values, random)));
+  if (exam.shuffleQuestions) {
+    // Shuffle contiguous units within each section. Pinned units split a
+    // section into runs so even unequal group lengths cannot move a pin.
+    const ordered = [];
+    let units = [], section;
+    const flush = () => {
+      for (const unit of shuffle(units,random)) ordered.push(...unit);
+      units = [];
+    };
+    for (let i=0;i<result.length;) {
+      const q=result[i], start=i++;
+      if (q.section !== section) { flush(); section=q.section; }
+      while (q.group && i<result.length && result[i].section===section && result[i].group===q.group && result[i].groupBatch===q.groupBatch) i++;
+      const unit=result.slice(start,i);
+      if (unit.some(x=>x.fixedQuestion)) { flush(); ordered.push(...unit); }
+      else units.push(unit);
+    }
+    flush();
+    result=ordered;
+  }
+  if (exam.shuffleOptions) result = result.map(q => q.fixedOptions ? q : shuffleQuestionOptions(q, values => shuffle(values, random)));
   return result;
 }
 export function validateAnswers(questions, answers) {

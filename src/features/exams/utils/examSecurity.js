@@ -101,8 +101,6 @@ export function securityViolation({ level, fullscreen, hidden, focused, screenSt
   return level === 'strict' ? currentViolation({ profile, fullscreen, hidden, focused, screenState })?.message || '' : '';
 }
 
-export const HIDDEN_MESSAGE = MESSAGES.hidden;
-
 // A leave seen within this window of an open incident is the same event
 // (browsers report blur / fullscreen exit just before the page is hidden).
 export const SAME_EVENT_MS = 2000;

@@ -42,7 +42,7 @@ const MO_MAP = {
 
     // Calculus & Large Operators
     '∂': '\\partial', '∇': '\\nabla', '∞': '\\infty',
-    '∫': '\\int', '∬': '\\iint', '∭': '\\iiint', '∮': '\\oint',
+    '∫': '\\int', '∬': '\\iint', '∭': '\\iiint', '∮': '\\oint', '∯': '\\oiint', '∰': '\\oiiint',
     '∑': '\\sum', '∏': '\\prod', '∐': '\\coprod',
     '⋃': '\\bigcup', '⋂': '\\bigcap',
 
@@ -338,7 +338,7 @@ function nodeToLatex(node) {
             if (under === '⏟') return `\\underbrace{${base}}`;
             if (under === '_' || under === '̲') return `\\underline{${base}}`;
 
-            if (/^\\(lim|max|min|sup|inf|limsup|liminf)$/.test(base)) {
+            if (/^\\(lim|max|min|sup|inf|limsup|liminf|sum|prod|o?i{1,3}nt|bigcup|bigcap|coprod)$/.test(base)) {
                 return `${base}_{${under}}`;
             }
 
@@ -350,7 +350,7 @@ function nodeToLatex(node) {
             const under = childAt(1);
             const over = childAt(2);
 
-            if (/^\\(sum|prod|int|oint|bigcup|bigcap|coprod)$/.test(base)) {
+            if (/^\\(sum|prod|o?i{1,3}nt|bigcup|bigcap|coprod)$/.test(base)) {
                 return `${base}_{${under}}^{${over}}`;
             }
 
@@ -498,68 +498,24 @@ export function extractMathTypeFromDocx(xmlDoc) {
     const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
     const NS_MATHML = 'http://www.w3.org/1998/Math/MathML';
 
-    const replacements = [];
-
-    const altContents = xmlDoc.getElementsByTagNameNS(NS_MC, 'AlternateContent');
-    for (const ac of altContents) {
-        const choices = ac.getElementsByTagNameNS(NS_MC, 'Choice');
-        const fallbacks = ac.getElementsByTagNameNS(NS_MC, 'Fallback');
-
-        let mathNode = null;
-
-        for (const choice of choices) {
-            const requires = choice.getAttribute('Requires') || '';
-            if (requires.toLowerCase().includes('mathml') || requires.toLowerCase().includes('math')) {
-                mathNode = choice.getElementsByTagNameNS(NS_MATHML, 'math')[0];
-                if (!mathNode) {
-                    mathNode = choice.querySelector('math');
-                }
-                if (mathNode) break;
-            }
-        }
-
-        if (!mathNode) {
-            for (const fb of fallbacks) {
-                mathNode = fb.getElementsByTagNameNS(NS_MATHML, 'math')[0];
-                if (!mathNode) {
-                    mathNode = fb.querySelector('math');
-                }
-                if (mathNode) break;
-            }
-        }
-
-        if (mathNode) {
-            const serializer = new XMLSerializer();
-            const mathmlStr = serializer.serializeToString(mathNode);
-            const latex = convertMathMLToLatex(mathmlStr);
-            if (latex) {
-                replacements.push({ originalNode: ac, latex });
-            }
-        }
-    }
-
-    const directMathNodes = xmlDoc.getElementsByTagNameNS(NS_MATHML, 'math');
-    for (const mathNode of directMathNodes) {
-        let parent = mathNode.parentNode;
-        let insideAC = false;
-        while (parent) {
-            if (parent.localName === 'AlternateContent') {
-                insideAC = true;
+    const replacements = new Map();
+    // A MathML representation and its bitmap preview describe the same object.
+    // Prefer the source equation and consume the enclosing fallback exactly once.
+    for (const math of Array.from(xmlDoc.getElementsByTagNameNS(NS_MATHML, 'math'))) {
+        let container = math;
+        for (let n = math.parentNode; n && n.localName !== 'p'; n = n.parentNode) {
+            if (n.namespaceURI === NS_MC && n.localName === 'AlternateContent') {
+                container = n;
                 break;
             }
-            parent = parent.parentNode;
+            if (n.namespaceURI === NS_W && ['object', 'drawing', 'pict'].includes(n.localName)) container = n;
         }
-        if (insideAC) continue;
-
-        const serializer = new XMLSerializer();
-        const mathmlStr = serializer.serializeToString(mathNode);
-        const latex = convertMathMLToLatex(mathmlStr);
-        if (latex) {
-            replacements.push({ originalNode: mathNode, latex });
-        }
+        if (replacements.has(container)) continue;
+        const latex = nodeToLatex(math);
+        if (latex) replacements.set(container, latex);
     }
 
-    for (const { originalNode, latex } of replacements) {
+    for (const [originalNode, latex] of replacements) {
         const doc = originalNode.ownerDocument;
         const rNode = doc.createElementNS(NS_W, 'w:r');
         const tNode = doc.createElementNS(NS_W, 'w:t');
@@ -568,12 +524,8 @@ export function extractMathTypeFromDocx(xmlDoc) {
         rNode.appendChild(tNode);
 
         if (originalNode.parentNode) {
-            originalNode.parentNode.replaceChild(rNode, originalNode);
+            const parent = originalNode.parentNode;
+            parent.replaceChild(parent.localName === 'r' ? tNode : rNode, originalNode);
         }
     }
-}
-
-export function containsMathML(text) {
-    if (!text) return false;
-    return /<(?:m:|mml:)?math\b/i.test(text);
 }

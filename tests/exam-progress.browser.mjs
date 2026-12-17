@@ -48,6 +48,16 @@ createRoot(document.getElementById('root')).render(
 `;
 const apiFixture = `
 const exam = {title:'Recovery exam',teacherId:'teacher',teacherName:'Teacher',duration:5,attemptLimit:1,securityLevel:'off',accessType:'public',questionCount:2,examFlow:{mode:'single',allowBack:true},questions:[{type:'essay',content:'First question'},{type:'essay',content:'Second question'}]};
+export const getExamImage=async ({imageId})=>{
+  if(imageId!=='localPrivatePage0001') throw Error('bad id');
+  return {data:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='};
+};
+if(new URLSearchParams(location.search).get('paper')){
+  exam.examFlow={mode:'all'};
+  exam.questions=[{content:'Question one',type:'single',options:['A','B']},{content:'Question two',type:'multiple',options:['A','B','C']}];
+  const image='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+  exam.originalPaper={pages:['https://dolphin.invalid/media/localPrivatePage0001',image],starts:[1,2]};
+}
 const read=()=>JSON.parse(localStorage.getItem('test-attempt')||'null');
 const store=a=>localStorage.setItem('test-attempt',JSON.stringify(a));
 const publicAttempt=a=>({...a,serverNow:Date.now(),exam});
@@ -133,6 +143,22 @@ try {
   await page.getByRole('heading',{name:'Chi tiết bài làm đang khóa'}).waitFor();
   await page.goto(base+'?route=/student/review/attempt-fixture&uid=teacher');
   await page.getByRole('heading',{name:'Recovery exam'}).waitFor();
+  await page.evaluate(()=>localStorage.clear());
+  await page.goto(base + '?route=/student/exam/exam-a&paper=1');
+  await page.getByRole('button',{name:'Bắt đầu thi',exact:true}).click();
+  await page.getByText('Phiếu trả lời',{exact:true}).waitFor({timeout:10000});
+  await page.locator('.original-scroll img[src^="data:image/"]').waitFor({timeout:10000});
+  const choice = (i,name) => page.locator('#q-'+i).getByRole('button',{name,exact:true});
+  await choice(1,'B').click();
+  await choice(2,'Xem trang 2').click();
+  assert.equal(await page.getByLabel('Trang đề',{exact:true}).inputValue(),'2');
+  await choice(2,'A').click();
+  await choice(2,'C').click();
+  await page.waitForFunction(() => JSON.stringify(JSON.parse(localStorage.getItem('test-attempt')).userAnswers) === '{"0":1,"1":[0,2]}');
+  await page.setViewportSize({width:375,height:720});
+  await page.getByLabel('Phóng to đề',{exact:true}).click();
+  assert.equal(await page.getByLabel('Vừa chiều rộng').innerText(),'120%');
+  assert.ok((await page.locator('.original-sheet').boundingBox()).height > 80);
   assert.deepEqual(errors,[]);
   console.log('PASS: close/reopen, restore answers/page/deadline/attempt, save and exit, account isolation, expired auto-submit');
 } finally {

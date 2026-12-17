@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AuthContext } from '../context/AuthContext';
-import { auth, db } from "@/shared/config/firebase";
+import { auth } from "@/shared/config/firebase";
 import { onAuthStateChanged } from "firebase/auth";
-import { doc, setDoc, getDoc } from "firebase/firestore";
-import { withTimeout } from '@/shared/utils/runtimeSafety';
+import { storageOperation, withTimeout } from '@/shared/utils/runtimeSafety';
+
+// Firestore is fetched only once someone is signed in: visitors on the landing and login
+// pages never download it. Both modules are cached after the first call.
+const loadFirestore = () => Promise.all([import("firebase/firestore"), import("@/shared/config/firestore")]);
+// A returning signed-in user starts the download at once, in parallel with Firebase restoring the session.
+const SIGNED_IN_HINT = 'dolphin:signed-in';
+if (storageOperation('getItem', SIGNED_IN_HINT).value) loadFirestore().catch(() => {});
 
 export const AuthProvider = ({ children }) => {
     const [currentUser, setCurrentUser] = useState(null);
@@ -20,8 +26,10 @@ export const AuthProvider = ({ children }) => {
             setLoading(true);
             setError('');
             setCurrentUser(null);
+            storageOperation(user ? 'setItem' : 'removeItem', SIGNED_IN_HINT, '1');
             try {
             if (user) {
+                const [{ doc, setDoc, getDoc }, { db }] = await withTimeout(loadFirestore());
                 // Tham chiếu đến document của user trong collection 'users'
                 const userRef = doc(db, "users", user.uid);
                 const userSnap = await withTimeout(getDoc(userRef));
@@ -67,8 +75,9 @@ export const AuthProvider = ({ children }) => {
         return () => { active = false; generation++; unsubscribe(); };
     }, [retry]);
 
+    const value = useMemo(() => ({ currentUser }), [currentUser]);
     return (
-        <AuthContext.Provider value={{ currentUser }}>
+        <AuthContext.Provider value={value}>
             {loading ? <div className="min-h-screen flex items-center justify-center text-gray-500" role="status"><span>Đang mở không gian Dolphin…</span></div> : error ? <div className="min-h-screen flex flex-col gap-4 items-center justify-center p-6"><p role="alert">{error}</p><button className="px-4 py-2 rounded-xl bg-blue-600 text-white" onClick={() => setRetry(v => v + 1)}>Thử lại</button></div> : children}
         </AuthContext.Provider>
     );

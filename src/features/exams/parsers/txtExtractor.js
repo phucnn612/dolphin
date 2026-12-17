@@ -6,7 +6,7 @@
 import { escapeHtml } from '@/shared/utils/richText';
 import { looksLikeMarkdown, stripMarkdownLine } from './structureDetector';
 
-function decodeText(buffer) {
+export function decodeText(buffer) {
     const bytes = new Uint8Array(buffer);
     if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
         return new TextDecoder('utf-8').decode(bytes.subarray(3));

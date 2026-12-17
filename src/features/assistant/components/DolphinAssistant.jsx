@@ -1,14 +1,9 @@
 import { lazy, Suspense, useState } from 'react';
-import FloatingButton from './FloatingButton';
 
-// Loaded on first open: keeps framer-motion + the Gemini SDK out of the initial bundle.
+// Loaded on first open: keeps the Gemini SDK out of the initial bundle.
 const ChatPanel = lazy(() => import('./ChatPanel'));
 
-export default function DolphinAssistant() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [hasOpened, setHasOpened] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  
+export default function DolphinAssistant({ isOpen, onClose }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -44,28 +39,11 @@ export default function DolphinAssistant() {
     }
   };
 
+  if (!isOpen) return null;
   return (
-    <>
-      <FloatingButton 
-        isOpen={isOpen} 
-        onClick={() => { setHasOpened(true); setIsOpen(true); }}
-        isHovered={isHovered}
-        setIsHovered={setIsHovered}
-      />
-      
-      {hasOpened && (
-        <Suspense fallback={null}>
-          <ChatPanel
-            isOpen={isOpen}
-            onClose={() => setIsOpen(false)}
-            messages={messages}
-            input={input}
-            setInput={setInput}
-            onSend={handleSend}
-            isLoading={isLoading}
-          />
-        </Suspense>
-      )}
-    </>
+    <Suspense fallback={<p role="status">Đang mở trợ lý…</p>}>
+      <ChatPanel isOpen={isOpen} onClose={onClose} messages={messages}
+        input={input} setInput={setInput} onSend={handleSend} isLoading={isLoading} />
+    </Suspense>
   );
 }

@@ -5,10 +5,11 @@
  * `<p>…</p>` per paragraph. Preserves bold / italic / underline / strike /
  * sub / sup / highlight / monospace (code) / tabs / line breaks, converts math
  * (OMML + MathType MathML) to `$LaTeX$` and images to `[IMG: data:…]`.
- * Text colour is intentionally ignored so everything renders black.
+ * A distinct option colour is used only for key detection and never displayed.
  */
 import JSZip from 'jszip';
-import { extractMathTypeFromDocx } from '@/shared/math/mathmlParser';
+import { renderMetafiles } from './officeImages';
+import { convertMathMLToLatex, extractMathTypeFromDocx } from '@/shared/math/mathmlParser';
 import { escapeHtml } from '@/shared/utils/richText';
 import { importProblem } from './inputProfile';
 
@@ -389,8 +390,8 @@ const toLatex = (() => {
                     return (
                         op +
                         limitsFlag +
-                        (!subHide && sub ? `_{${childOf(sub)}}` : '') +
-                        (!supHide && sup ? `^{${childOf(sup)}}` : '') +
+                        (!subHide && sub && sub.textContent.trim() ? `_{${childOf(sub)}}` : '') +
+                        (!supHide && sup && sup.textContent.trim() ? `^{${childOf(sup)}}` : '') +
                         (e ? ` ${childOf(e)}` : '')
                     );
                 }
@@ -669,45 +670,70 @@ const formatCount = (fmt, n) => {
     }
 };
 
+// Each concrete list can restart or replace levels of a shared Word list.
+function levelProperties(el, parent = {}) {
+    const start = Number.parseInt(wVal(child(el, 'start')), 10);
+    return {
+        fmt: wVal(child(el, 'numFmt')) || parent.fmt || 'decimal',
+        text: wVal(child(el, 'lvlText')) ?? parent.text ?? '',
+        start: Number.isInteger(start) && start >= 0 && start <= 32767 ? start : parent.start ?? 1,
+        run: { ...parent.run, ...runProps(child(el, 'rPr')) },
+    };
+}
+
 class NumberingDictionary {
-    constructor(xmlStr) {
-        this.numMap = new Map();      // numId -> abstractNumId
-        this.abstractMap = new Map(); // abstractNumId -> { ilvl: { fmt, text, start } }
-        this.counters = new Map();    // numId -> number[] (per level)
+    constructor(xmlStr, styles) {
+        this.lists = new Map();
+        this.counters = new Map();
         if (!xmlStr) return;
         const doc = new DOMParser().parseFromString(xmlStr, 'application/xml');
-        for (const a of doc.getElementsByTagNameNS('*', 'abstractNum')) {
-            const levels = {};
-            for (const lvl of a.getElementsByTagNameNS('*', 'lvl')) {
-                levels[lvl.getAttribute('w:ilvl')] = {
-                    fmt: wVal(lvl.getElementsByTagNameNS('*', 'numFmt')[0]) || 'decimal',
-                    text: wVal(lvl.getElementsByTagNameNS('*', 'lvlText')[0]) || '',
-                    start: parseInt(wVal(lvl.getElementsByTagNameNS('*', 'start')[0]) || '1', 10),
-                };
+        const abstracts = new Map();
+        const instances = new Map();
+        for (const a of doc.getElementsByTagNameNS(NS_W, 'abstractNum')) {
+            const levels = new Map();
+            for (const level of a.getElementsByTagNameNS(NS_W, 'lvl')) {
+                levels.set(level.getAttribute('w:ilvl'), levelProperties(level));
             }
-            this.abstractMap.set(a.getAttribute('w:abstractNumId'), levels);
+            const link = wVal(child(a, 'numStyleLink'));
+            abstracts.set(a.getAttribute('w:abstractNumId'), { levels, link: link && styles.numberingId(link) });
         }
-        for (const n of doc.getElementsByTagNameNS('*', 'num')) {
-            const aId = wVal(n.getElementsByTagNameNS('*', 'abstractNumId')[0]);
-            if (aId) this.numMap.set(n.getAttribute('w:numId'), aId);
+        for (const n of doc.getElementsByTagNameNS(NS_W, 'num')) instances.set(n.getAttribute('w:numId'), n);
+        for (const [id, instance] of instances) {
+            let base = abstracts.get(wVal(child(instance, 'abstractNumId')));
+            const visited = new Set([id]);
+            while (base?.link && instances.has(base.link) && !visited.has(base.link)) {
+                visited.add(base.link);
+                base = abstracts.get(wVal(child(instances.get(base.link), 'abstractNumId')));
+            }
+            const levels = new Map(base?.levels);
+            for (const override of instance.getElementsByTagNameNS(NS_W, 'lvlOverride')) {
+                const i = override.getAttribute('w:ilvl');
+                const replacement = child(override, 'lvl');
+                const level = replacement ? levelProperties(replacement, levels.get(i)) : levels.get(i);
+                if (!level) continue;
+                const start = Number.parseInt(wVal(child(override, 'startOverride')), 10);
+                levels.set(i, start >= 0 && start <= 32767 ? { ...level, start } : level);
+            }
+            this.lists.set(id, levels);
         }
     }
 
     next(numId, ilvl) {
-        const levels = this.abstractMap.get(this.numMap.get(numId));
-        const lvl = levels?.[ilvl];
-        if (!lvl) return '';
-        const li = parseInt(ilvl, 10);
+        const levels = this.lists.get(numId);
+        const lvl = levels?.get(ilvl);
+        if (!lvl || !/^[0-8]$/.test(ilvl)) return '';
+        const li = Number(ilvl);
         const counters = this.counters.get(numId) || [];
         counters[li] = counters[li] === undefined ? lvl.start : counters[li] + 1;
-        for (let k = li + 1; k < counters.length; k++) counters[k] = undefined;
+        counters.length = li + 1;
         this.counters.set(numId, counters);
-        if (lvl.fmt === 'bullet') return '';
-        return lvl.text.replace(/%(\d)/g, (_, d) => {
-            const idx = parseInt(d, 10) - 1;
-            const l = levels[String(idx)];
+        if (lvl.fmt === 'bullet' || lvl.fmt === 'none') return '';
+        const marker = lvl.text.replace(/%([1-9])/g, (_, d) => {
+            const idx = Number(d) - 1;
+            const l = levels.get(String(idx));
             return formatCount(l?.fmt || 'decimal', counters[idx] ?? l?.start ?? 1);
         });
+        return wrap(escapeHtml(marker), lvl.run, false);
     }
 }
 
@@ -747,32 +773,92 @@ const symToChar = (el) => {
 };
 
 // ── Run / paragraph extraction ───────────────────────────────────────────
-const runProps = (rPr, styleCode) => {
-    const p = { b: false, i: false, u: false, s: false, sup: false, sub: false, mark: false, mono: styleCode };
-    if (!rPr) return p;
-    const on = (name) => {
-        const el = child(rPr, name);
-        return !!el && !isOff(el);
-    };
-    p.b = on('b');
-    p.i = on('i');
-    const u = child(rPr, 'u');
-    p.u = !!u && !['none', '0', 'false'].includes(wVal(u));
-    p.s = on('strike') || on('dstrike');
-    const va = wVal(child(rPr, 'vertAlign'));
-    p.sup = va === 'superscript';
-    p.sub = va === 'subscript';
-    const hl = wVal(child(rPr, 'highlight'));
-    p.mark = !!hl && hl !== 'none';
+// A .docx can store all option formatting and list information in styles.xml.
+// Read the sparse properties so a local "off" can override a value from a style.
+function runProps(rPr) {
+    const props = {};
+    if (!rPr) return props;
+    for (const [key, tag] of [['b', 'b'], ['i', 'i'], ['s', 'strike'], ['doubleStrike', 'dstrike']]) {
+        const el = child(rPr, tag);
+        if (el) props[key] = !isOff(el);
+    }
+    const underline = child(rPr, 'u');
+    if (underline) props.u = !isOff(underline) && wVal(underline) !== 'none';
+    const align = child(rPr, 'vertAlign');
+    if (align) {
+        props.sup = wVal(align) === 'superscript';
+        props.sub = wVal(align) === 'subscript';
+    }
+    const color = wVal(child(rPr, 'color'));
+    if (color) props.color = color.toUpperCase();
+    const highlight = child(rPr, 'highlight');
+    if (highlight) props.mark = !!wVal(highlight) && wVal(highlight) !== 'none';
     const fonts = child(rPr, 'rFonts');
     if (fonts) {
-        const names = ['w:ascii', 'w:hAnsi', 'w:cs', 'w:eastAsia'].map((a) => fonts.getAttribute(a) || '');
-        if (names.some((n) => MONO_FONT.test(n))) p.mono = true;
+        const names = ['w:ascii', 'w:hAnsi', 'w:cs', 'w:eastAsia'].map(a => fonts.getAttribute(a)).filter(Boolean);
+        if (names.length) props.mono = names.some(n => MONO_FONT.test(n));
     }
-    const rStyle = wVal(child(rPr, 'rStyle'));
-    if (rStyle && CODE_STYLE.test(rStyle)) p.mono = true;
-    return p;
-};
+    return props;
+}
+
+function listProps(pPr) {
+    const numPr = pPr && child(pPr, 'numPr');
+    const result = {};
+    if (numPr) for (const key of ['numId', 'ilvl']) {
+        const value = wVal(child(numPr, key));
+        if (value) result[key] = value;
+    }
+    return result;
+}
+
+function wordStyles(xml) {
+    const definitions = new Map();
+    const cache = new Map();
+    let defaultParagraph;
+    if (xml) {
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        for (const style of doc.getElementsByTagNameNS(NS_W, 'style')) {
+            const id = style.getAttribute('w:styleId');
+            if (!id) continue;
+            if (style.getAttribute('w:type') === 'paragraph' && /^(1|true|on)$/.test(style.getAttribute('w:default'))) defaultParagraph = id;
+            const run = runProps(child(style, 'rPr'));
+            if (CODE_STYLE.test(id) || CODE_STYLE.test(wVal(child(style, 'name')) || '')) run.mono = true;
+            definitions.set(id, {
+                parent: wVal(child(style, 'basedOn')),
+                run,
+                list: listProps(child(style, 'pPr')),
+            });
+        }
+    }
+    const resolve = id => {
+        if (cache.has(id)) return cache.get(id);
+        const run = {}, list = {}, seen = new Set(), chain = [];
+        for (let key = id; definitions.has(key) && !seen.has(key); key = definitions.get(key).parent) {
+            seen.add(key);
+            chain.push(definitions.get(key));
+        }
+        for (const style of chain.reverse()) {
+            Object.assign(run, style.run);
+            Object.assign(list, style.list);
+        }
+        if (id && CODE_STYLE.test(id)) run.mono = true;
+        const resolved = { run, list };
+        cache.set(id, resolved);
+        return resolved;
+    };
+    return {
+        paragraph(pPr) {
+            const id = wVal(pPr && child(pPr, 'pStyle'));
+            const style = resolve(id || defaultParagraph);
+            return { run: style.run, list: { ...style.list, ...listProps(pPr) } };
+        },
+        character(rPr, inherited) {
+            const id = wVal(rPr && child(rPr, 'rStyle'));
+            return { ...inherited, ...resolve(id).run, ...runProps(rPr) };
+        },
+        numberingId(id) { return resolve(id).list.numId; },
+    };
+}
 
 const wrap = (html, p, withCode) => {
     if (!html.trim()) return html;
@@ -782,7 +868,8 @@ const wrap = (html, p, withCode) => {
     if (p.i) out = `<i>${out}</i>`;
     if (p.b) out = `<b>${out}</b>`;
     if (p.u) out = `<u>${out}</u>`;
-    if (p.s) out = `<s>${out}</s>`;
+    if (p.s || p.doubleStrike) out = `<s>${out}</s>`;
+    if (p.color && /^[A-F0-9]{6}$/.test(p.color) && p.color !== '000000') out = '<span data-option-color="' + p.color + '">' + out + '</span>';
     if (p.mark) out = `<mark>${out}</mark>`;
     if (withCode && p.mono) out = `<code>${out}</code>`;
     return out;
@@ -798,23 +885,41 @@ const MIME_BY_EXT = {
 /** Image types browsers cannot display (MathType / Equation 3.0 formula previews). */
 export const UNDISPLAYABLE_IMAGE = /data:image\/(?:x-wmf|x-emf|tiff)/;
 
-export async function extractDocxToHtml(arrayBuffer) {
+export async function extractDocxToHtml(arrayBuffer, report = {}) {
     const zip = await JSZip.loadAsync(arrayBuffer);
     const docXmlStr = await zip.file('word/document.xml')?.async('string');
     if (!docXmlStr) throw new Error('Không đọc được nội dung file DOCX.');
 
     // Images
+    const diagrams=new Map();
     const imageMap = new Map();
+    const embeddings = new Map();
     const relsXmlStr = await zip.file('word/_rels/document.xml.rels')?.async('string');
     if (relsXmlStr) {
         const relsDoc = new DOMParser().parseFromString(relsXmlStr, 'application/xml');
         for (const rel of relsDoc.getElementsByTagNameNS('*', 'Relationship')) {
             const rId = rel.getAttribute('Id');
             const target = rel.getAttribute('Target');
-            if (!target) continue;
+            if (!target || rel.getAttribute('TargetMode') === 'External') continue;
             let imgPath = target;
             if (target.startsWith('/word/')) imgPath = target.substring(1);
             else if (!target.startsWith('word/')) imgPath = 'word/' + target.replace(/^\.\//, '');
+            try { imgPath = decodeURIComponent(imgPath); } catch { /* literal filename */ }
+            if(/^word\/diagrams\/data\d*\.xml$/i.test(imgPath)){
+                const xml=await zip.file(imgPath)?.async('string');
+                if(xml && !/<!DOCTYPE/i.test(xml)){
+                    const part=new DOMParser().parseFromString(xml,'application/xml');
+                    const labels=Array.from(part.getElementsByTagNameNS('*','pt'))
+                        .map(pt=>Array.from(pt.getElementsByTagNameNS('*','t')).map(t=>t.textContent).join('').trim())
+                        .filter(Boolean);
+                    if(labels.length)diagrams.set(rId,labels.map(escapeHtml).join(' · '));
+                }
+                continue;
+            }
+            if (imgPath.startsWith('word/embeddings/')) {
+                embeddings.set(rId, zip.file(imgPath));
+                continue;
+            }
             if (!imgPath.startsWith('word/media/')) continue;
             const file = zip.file(imgPath);
             if (!file) continue;
@@ -823,7 +928,8 @@ export async function extractDocxToHtml(arrayBuffer) {
         }
     }
 
-    const numbering = new NumberingDictionary(await zip.file('word/numbering.xml')?.async('string'));
+    const styles = wordStyles(await zip.file('word/styles.xml')?.async('string'));
+    const numbering = new NumberingDictionary(await zip.file('word/numbering.xml')?.async('string'), styles);
 
     const xmlDoc = new DOMParser().parseFromString(docXmlStr, 'application/xml');
     if (xmlDoc.querySelector('parsererror')) throw new Error('File DOCX bị lỗi cấu trúc XML.');
@@ -831,33 +937,105 @@ export async function extractDocxToHtml(arrayBuffer) {
     if (!body) throw new Error('Không tìm thấy nội dung trong file DOCX.');
 
     extractMathTypeFromDocx(xmlDoc);
-
-    const imagesIn = (container) => {
-        const found = new Set();
-        for (const el of container.getElementsByTagNameNS('*', '*')) {
-            const rId = el.localName === 'blip' ? el.getAttribute('r:embed')
-                : el.localName === 'imagedata' ? el.getAttribute('r:id') : null;
-            if (rId && imageMap.has(rId)) found.add(imageMap.get(rId));
+    // Read only internal MathType objects referenced by a Word run. Prefer an
+    // editable formula, leaving preview images untouched on unsupported input.
+    const equations = new Map();
+    for (const obj of xmlDoc.getElementsByTagNameNS('*', 'OLEObject')) {
+        if (!/^Equation\.(?:DSMT\d+|3)$/i.test(obj.getAttribute('ProgID') || '')) continue;
+        const id = obj.getAttribute('r:id');
+        const file = embeddings.get(id);
+        if (!file || equations.has(id)) continue;
+        try {
+            const { readMathType } = await import('@/shared/math/mtef');
+            const latex = await readMathType(file);
+            const {default:katex}=await import('katex');
+            katex.renderToString(latex,{throwOnError:true,maxExpand:500,maxSize:30,trust:false,strict:'ignore'});
+            equations.set(id, '$' + escapeHtml(latex) + '$');
+            report.mathTypeCount = (report.mathTypeCount || 0) + 1;
+        } catch {
+            equations.set(id, null);
+            report.mathTypeFallback = (report.mathTypeFallback || 0) + 1;
         }
-        return Array.from(found).map((src) => `[IMG: ${src}]`).join('');
+    }
+    const equationIn = container => {
+        for (const obj of container.getElementsByTagNameNS('*', 'OLEObject')) {
+            const eq = equations.get(obj.getAttribute('r:id'));
+            if (eq) return eq;
+        }
+        return '';
+    };
+
+
+    const mathHtml = node => escapeHtml(toLatex(node).replace(/\n/g, ' '));
+    const imagesIn = container => {
+        const equation = equationIn(container);
+        if (equation && !report.preferPreview) {
+            const preview=Array.from(container.getElementsByTagNameNS('*','imagedata')).map(el=>imageMap.get(el.getAttribute('r:id'))).find(url=>/^data:image\/(?:png|jpeg|gif|webp);/.test(url));
+            if(preview)(report.mathPairs??=[]).push({equation,preview});
+            return equation;
+        }
+        const found = new Set();
+        let diagram,missing = false;
+        for (const el of container.getElementsByTagNameNS('*', '*')) {
+            if(el.localName==='relIds')diagram=diagrams.get(el.getAttribute('r:dm'));
+            // Some Office versions also save accessible equation text.
+            if (['docPr', 'cNvPr', 'shape'].includes(el.localName)) {
+                const alt = (el.getAttribute('descr') || el.getAttribute('alt') || '').trim();
+                if (/^<(?:mml:)?math\b/.test(alt)) {
+                    const latex = convertMathMLToLatex(alt);
+                    if (latex) return escapeHtml('$' + latex + '$');
+                }
+                if (/^\$[^$]+\$$/.test(alt)) return escapeHtml(alt);
+            }
+            const id = el.localName === 'blip' ? el.getAttribute('r:embed') || el.getAttribute('r:link')
+                : el.localName === 'imagedata' ? el.getAttribute('r:id') : null;
+            if (!id) continue;
+            if (imageMap.has(id)) found.add(imageMap.get(id));
+            else missing = true;
+        }
+        if(!found.size && equation)return equation;
+        if(!found.size && diagram){
+            report.warning='SmartArt được đọc thành nhãn chữ. Đối chiếu mũi tên, thứ tự và liên kết trong tệp Word.';
+            return '[SmartArt · '+diagram+']';
+        }
+        if (!found.size && (missing || container.getElementsByTagNameNS('*', 'OLEObject').length)) {
+            report.warning = 'Có hình hoặc công thức Word không kèm dữ liệu hiển thị. Hãy kiểm tra vị trí được đánh dấu trong đề.';
+            return '[Cần bổ sung hình hoặc công thức]';
+        }
+        return Array.from(found).map(src => '[IMG: ' + src + ']').join('');
+    };
+
+    const alternateHtml = container => {
+        const maths = Array.from(container.getElementsByTagNameNS(NS_M, 'oMath'));
+        if (maths.length) return maths.map(mathHtml).join(' ');
+        const equation = equationIn(container);
+        if (equation) return equation;
+        const versions = Array.from(container.childNodes).filter(n => n.nodeType === 1);
+        const candidates = versions.map(imagesIn).filter(Boolean);
+        return candidates.find(v => !UNDISPLAYABLE_IMAGE.test(v) && !v.startsWith('[Cần')) || candidates[0] || '';
     };
 
     // Walk inline content into segments so the caller can detect code paragraphs
-    const walkInline = (node, styleCode, out) => {
+    const walkInline = (node, inherited, out) => {
         for (const n of Array.from(node.childNodes)) {
             if (n.nodeType !== 1) continue;
             const ns = n.namespaceURI;
             const local = n.localName;
 
+            if (local === 'AlternateContent') {
+                const html = alternateHtml(n);
+                if (html) out.push({ html, p: {}, isMath: true });
+                continue;
+            }
             if (ns === NS_M && (local === 'oMath' || local === 'oMathPara')) {
-                out.push({ html: toLatex(n).replace(/\n/g, ' '), p: runProps(null, false), isMath: true });
+                out.push({ html: mathHtml(n), p: {}, isMath: true });
                 continue;
             }
             if (ns !== NS_W) continue;
 
             switch (local) {
                 case 'r': {
-                    const p = runProps(child(n, 'rPr'), styleCode);
+                    const p = styles.character(child(n, 'rPr'), inherited);
                     let html = '';
                     for (const c of Array.from(n.childNodes)) {
                         const cl = c.localName;
@@ -867,7 +1045,9 @@ export async function extractDocxToHtml(arrayBuffer) {
                             if (c.getAttribute('w:type') !== 'page') html += '<br>';
                         } else if (cl === 'noBreakHyphen') html += '‑';
                         else if (cl === 'sym') html += escapeHtml(symToChar(c));
-                        else if (cl === 'drawing' || cl === 'pict' || cl === 'object' || cl === 'AlternateContent') {
+                        else if (cl === 'AlternateContent') html += alternateHtml(c);
+                        else if (cl === 'oMath' || cl === 'oMathPara') html += mathHtml(c);
+                        else if (cl === 'drawing' || cl === 'pict' || cl === 'object') {
                             html += imagesIn(c);
                         }
                     }
@@ -875,7 +1055,7 @@ export async function extractDocxToHtml(arrayBuffer) {
                     break;
                 }
                 case 'hyperlink': case 'smartTag': case 'sdt': case 'sdtContent': case 'ins': case 'fldSimple': case 'customXml':
-                    walkInline(n, styleCode, out);
+                    walkInline(n, inherited, out);
                     break;
                 default: break; // pPr, bookmarks, del, proofErr, instrText…
             }
@@ -884,22 +1064,11 @@ export async function extractDocxToHtml(arrayBuffer) {
 
     const paragraphHtml = (pNode) => {
         const pPr = child(pNode, 'pPr');
-        const pStyle = wVal(pPr && child(pPr, 'pStyle')) || '';
-        const styleCode = CODE_STYLE.test(pStyle);
-
-        let prefix = '';
-        const numPr = pPr && child(pPr, 'numPr');
-        if (numPr) {
-            const ilvl = wVal(child(numPr, 'ilvl')) ?? '0';
-            const numId = wVal(child(numPr, 'numId'));
-            if (numId && numId !== '0') {
-                const s = numbering.next(numId, ilvl);
-                if (s) prefix = escapeHtml(s) + ' ';
-            }
-        }
-
+        const { run, list } = styles.paragraph(pPr);
+        const marker = list.numId && list.numId !== '0' ? numbering.next(list.numId, list.ilvl || '0') : '';
+        const prefix = marker ? marker + ' ' : '';
         const segs = [];
-        walkInline(pNode, styleCode, segs);
+        walkInline(pNode, run, segs);
         const meaningful = segs.filter((s) => s.isMath || s.html.replace(/<br>|\s/g, ''));
         const allMono = !prefix && meaningful.length > 0 && meaningful.every((s) => !s.isMath && s.p.mono);
 
@@ -923,18 +1092,94 @@ export async function extractDocxToHtml(arrayBuffer) {
      * A row of short one-line cells ("1 | 2 | 3", "B | C | A") becomes one "a | b | c" line, so
      * answer-key tables keep their rows. Rows holding real content are read cell by cell.
      */
+    // A bank export puts one complete problem and its key in separate cells.
+    // Keep the explanation isolated even if it repeats the full question.
+    const bankTable = rows => {
+        const grid=rows.map(tr=>elements(tr,'tc'));
+        if(!grid.length)return false;
+        const labels=grid[0].map(c=>c.textContent.trim().toLowerCase());
+        const at=re=>labels.findIndex(x=>re.test(x));
+        let stem=at(/^(question|câu hỏi|đề bài|nội dung)$/), key=at(/^(choice|key|answer|đáp án)$/);
+        let solution=at(/^(explanation|lời giải|giải thích)$/),image=at(/^(image_question|hình câu hỏi)$/),figure=at(/^(image_answer|hình lời giải)$/);
+        if(stem>=0 && key>=0)grid.shift();
+        else {
+            if(grid.length<2 || !grid.every(c=>c.length===6 && /^[A-H]$/i.test(c[3].textContent.trim()) &&
+              /(?:Câu|Question|Bài)\s*\d+/i.test(c[2].textContent)))return false;
+            [image,stem,key,figure,solution]=[1,2,3,4,5];
+        }
+        // A blank key is local to that row. Keep its neighbours and leave it for review.
+        if(!grid.length||!grid.every(c=>c[stem] && c[key] && /^[A-H]?$/i.test(c[key].textContent.trim())))return false;
+        const body=c=>c?elements(c,'p').map(p=>paragraphHtml(p).replace(/^<p>|<\/p>$/g,'')).filter(Boolean).join('<br>'):'';
+        const records=grid.map((c,i)=>{
+            const raw=body(c[stem]);
+            const marker=/(?:Câu|Question|Bài)\s*(\d+)\s*[:.]/i;
+            const num=Number(raw.replace(/<[^>]*>/g,'').match(marker)?.[1])||i+1;
+            const content=raw.replace(marker,' ').replace(/^(?:<br>|\s)+/i,'');
+            const img=body(c[image]), note=[body(c[figure]),body(c[solution])].filter(Boolean).join('<br>');
+            const letter=c[key].textContent.trim().toUpperCase()||'-';
+            const problem='<p>Câu '+num+'. '+(img?img+'<br>':'')+content+'</p>';
+            return '<section data-bank-row="'+num+':'+letter+'">'+problem+'<!--end-stem-->'+note+'</section>';
+        });
+        lines.push(...records);
+        report.bankRows=(report.bankRows||0)+records.length;
+        return true;
+    };
     const tableRow = (tr) => {
         const cells = elements(tr, 'tc');
+        // Some templates put the marker and answer in two adjacent cells.
+        // Combine the pair before detecting choices, retaining any marked letter.
+        const paired = cells.length && cells.length % 2 === 0 && cells.every((tc, i) => {
+            const paragraphs = elements(tc, 'p');
+            return paragraphs.length === 1 && !elements(tc, 'tbl').length &&
+                (i % 2 || /^(?:[A-Ha-h][.)]|(?:Câu|Bài|Question)\s+\d+[.:])$/i.test(tc.textContent.trim()));
+        });
+        if (paired) {
+            const inner = tc => paragraphHtml(elements(tc, 'p')[0]).replace(/^<p>|<\/p>$/g, '');
+            for (let i = 0; i < cells.length; i += 2) {
+                lines.push('<p>' + inner(cells[i]) + ' ' + inner(cells[i + 1]) + '</p>');
+            }
+            return;
+        }
         const simple = cells.length > 1 && cells.every((tc) => {
             const kids = Array.from(tc.childNodes).filter((n) => n.nodeType === 1 && n.localName !== 'tcPr');
-            return kids.length === 1 && kids[0].localName === 'p' && !child(child(kids[0], 'pPr') || kids[0], 'numPr')
+            return kids.length === 1 && kids[0].localName === 'p' && !styles.paragraph(child(kids[0], 'pPr')).list.numId
                 && kids[0].textContent.trim().length <= 40 && !imagesIn(kids[0]);
         });
-        if (!simple) { cells.forEach(walkBlocks); return; }
+        // Option cells are separate paragraphs. Joining them with pipes pollutes
+        // the choices and can hide the formatting on the correct letter.
+        if (!simple || cells.some(tc => /^[A-Ha-h][.)]\s/.test(tc.textContent.trim()))) {
+            cells.forEach(walkBlocks);
+            return;
+        }
         const inner = cells.map((tc) => paragraphHtml(elements(tc, 'p')[0]).replace(/^<p>|<\/p>$/g, ''));
         if (inner.some((h) => /rt-block/.test(h))) inner.forEach((h) => lines.push(`<p>${h}</p>`));
         else lines.push(`<p>${inner.join(' | ')}</p>`);
     };
+    // A true/false grid has a statement column and two labelled check columns.
+    // The marks belong to the key, never to the text shown to a student.
+    function statementGrid(rows) {
+        if (rows.length !== 5) return false;
+        const cells = rows.map(row => elements(row, 'tc'));
+        const header = cells[0].map(c => c.textContent.trim().toLowerCase());
+        const yes = header.indexOf('đúng'), no = header.indexOf('sai');
+        if (yes < 1 || no < 1 || header.length < 3 || header.length > 4) return false;
+        const statement = Math.min(yes, no) - 1;
+        const body = cells.slice(1);
+        if (!body.every(row => row.length === header.length && elements(row[statement], 'p').length)) return false;
+        const tick = cell => /^[x×✓✔☒☑●+]$/i.test(cell.textContent.trim());
+        const key = [];
+        body.forEach((row, i) => {
+            const value = elements(row[statement], 'p').map(p => paragraphHtml(p).replace(/^<p>|<\/p>$/g, '')).join('<br>');
+            const prefix = /^[a-d][.)]\s/i.test(value.replace(/<[^>]+>/g, '').trim()) ? '' : 'abcd'[i] + ') ';
+            lines.push('<p>' + prefix + value + '</p>');
+            const correct = tick(row[yes]), wrong = tick(row[no]);
+            key.push('abcd'[i] + (correct === wrong ? '-?' : correct ? '-Đ' : '-S'));
+        });
+        if (key.some(v => !v.endsWith('?'))) lines.push('<p>Đáp án: ' + key.join(', ') + '</p>');
+        if (key.some(v => v.endsWith('?'))) report.warning = 'Bảng đúng sai có ý chưa đánh dấu rõ. Hãy kiểm tra đáp án trước khi thêm.';
+        return true;
+    }
+
     const walkBlocks = (container) => {
         for (const node of Array.from(container.childNodes)) {
             const local = node.localName;
@@ -942,7 +1187,8 @@ export async function extractDocxToHtml(arrayBuffer) {
                 lines.push(paragraphHtml(node));
                 textBoxesOf(node).forEach(walkBlocks);
             } else if (local === 'tbl') {
-                elements(node, 'tr').forEach(tableRow);
+                const rows = elements(node, 'tr');
+                if (!bankTable(rows) && !statementGrid(rows)) rows.forEach(tableRow);
             } else if (local === 'sdt') {
                 const content = child(node, 'sdtContent');
                 if (content) walkBlocks(content);
@@ -953,5 +1199,5 @@ export async function extractDocxToHtml(arrayBuffer) {
 
     const html = lines.join('\n');
     if (!html.replace(/<[^>]+>/g, '').trim()) throw importProblem('empty');
-    return html;
+    return renderMetafiles(html, report);
 }

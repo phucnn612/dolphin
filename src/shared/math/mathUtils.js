@@ -148,15 +148,6 @@ function convertProseMath(text) {
 }
 
 /**
- * Check if a string contains any Unicode math symbol that should be wrapped in $
- */
-export function hasBareUnicode(text) {
-  if (!text) return false;
-  const unicodePattern = /[∑∫√π∞±≤≥≠≈×÷·αβγδεθλμστφωΔΣΩ∂∇∈∉⊂⊃∪∩∀∃→←↔⇒⇔⁰¹²³⁴⁵⁶⁷⁸⁹½⅓¼¾]/;
-  return unicodePattern.test(text);
-}
-
-/**
  * Tokenize a string into plain text and LaTeX parts.
  * Returns an array of { type: 'text' | 'inline' | 'block', content: string }
  */
@@ -199,7 +190,7 @@ const EATEN_ESCAPES = { '\b': 'b', '\t': 't', '\v': 'v', '\f': 'f', '\r': 'r' };
  * \frac, \beta, \vec: "$\rightarrow$" arrives as "$<CR>ightarrow$". Inside math a control
  * character directly before a letter is never intended, so put the command back.
  */
-export function repairEatenEscapes(math) {
+function repairEatenEscapes(math) {
   return math.replace(/\\?([\b\t\v\f\r])(?=[A-Za-z])/g, (m, ch) => `\\${EATEN_ESCAPES[ch]}`);
 }
 
@@ -221,7 +212,7 @@ const katexParses = (latex) => {
  * A command cut after its first letter by a space or an invisible character ("\t imes", "\l<ZWSP>eftarrow")
  * shows a red "\t". Join it when the split form does not parse and the joined one is a real command.
  */
-export function joinSplitCommands(math) {
+function joinSplitCommands(math) {
   return math
     .replace(INVISIBLE, '')
     .replace(SPLIT_COMMAND, (m, head, rest) => (

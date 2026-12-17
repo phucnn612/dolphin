@@ -7,9 +7,6 @@
  * Everything here works on the plain text of one line; questionParser keeps the HTML.
  */
 
-/** "đáp án" also typed without diacritics ("Dap an"). */
-export const ANSWER_WORD = '(?:đáp|dap)\\s*(?:án|an)';
-
 const ROMAN = { I: 1, V: 5, X: 10, L: 50, C: 100 };
 function romanToInt(s) {
     let n = 0;
@@ -56,12 +53,13 @@ export function parseQuestionStart(line) {
 export function isSectionHeading(line) {
     const t = line.trim();
     if (t.length > 80) return false;
-    if (/^(?:phần|phan|part|section|chương|chuong)\s+(?:[IVXLC]+|\d+|[A-Z])\b/i.test(t)) return true;
+    if (/^(?:phần|phan|part|section|chương|chuong|nhóm|nhom)\s+(?:[IVXLC]+|\d+|[A-Z])\b/i.test(t)) return true;
     // I. TRẮC NGHIỆM – a roman numeral and a title without lowercase letters
-    return /^[IVX]+\s*[.)]\s+\S/.test(t) && !/[a-zà-ỹ]/.test(t.replace(/^[IVX]+/, ''));
+    return /^[IVX]+\s*[.)]\s+\S/.test(t) && (!/[a-zà-ỹ]/.test(t.replace(/^[IVX]+/, ''))
+        || /^[IVX]+[.)]\s+(?:câu|trắc nghiệm|tự luận|đúng|trả lời|điền|đọc hiểu)/i.test(t));
 }
 
-const LABEL = /(^|\s)([A-H])[.)](?=\s+\S)/g;
+const LABEL = /(^|\s)(?:\*\s*)?([A-H][.)]|[a-h]\))(?=\s+\S|\[IMG:|\$|\d|[√∫∑])/g;
 
 /**
  * Options written on one line: "A. 1 B. 2 C. 3 D. 4", "A. 4<tab>B. 6", or a stem followed by
@@ -75,7 +73,7 @@ export function splitSameLineOptions(plain) {
     if (labels.length < 2) return null;
     const lead = plain.length - plain.trimStart().length;
     // An option line runs from its own label ("C. 7  D. 9"); any other line from an "A."
-    const starts = labels[0].at === lead ? [0] : labels.map((l, i) => (l.code === 65 ? i : -1)).filter((i) => i >= 0);
+    const starts = labels[0].at === lead ? [0] : labels.map((l, i) => (l.code === 65 || l.code === 97 ? i : -1)).filter((i) => i >= 0);
     for (const s of starts) {
         const run = [labels[s]];
         for (let k = s + 1; k < labels.length; k++) if (labels[k].code === run[run.length - 1].code + 1) run.push(labels[k]);

@@ -1,7 +1,7 @@
 import { ExamError } from './policy.js';
 
 // Everything a student or teacher may call. Anything else is 404 before touching data.
-export const METHODS = ['publishExam', 'getExamInfo', 'startAttempt', 'saveAnswers', 'submitAttempt', 'finishExpiredAttempts', 'getReview', 'deleteExam', 'updateExamSettings', 'recalculateSubmission'];
+export const METHODS = ['storeExamImage','getExamImage','publishExam', 'getExamInfo', 'startAttempt', 'saveAnswers', 'submitAttempt', 'finishExpiredAttempts', 'getReview', 'deleteExam', 'updateExamSettings', 'manageKeys', 'recalculateSubmission'];
 
 const STATUS = {
   'invalid-argument': 400, 'failed-precondition': 400, unauthenticated: 401, 'permission-denied': 403,
@@ -27,7 +27,7 @@ export function createExamHttpHandler({ service, verifyUser, verifyAppCheck, log
       const uid = await verifyUser(headers.authorization);
       await verifyAppCheck(headers['x-firebase-appcheck']);
       await service.checkMaintenance();
-      await service.rateLimit(uid);
+      await service.rateLimit(uid, name==='storeExamImage' || name==='getExamImage' ? name : '');
       const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
       return { status: 200, body: await service[name](uid, input) };
     } catch (error) {

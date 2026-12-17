@@ -3,7 +3,21 @@
 
 export const QUESTION_TYPES = ['single', 'multiple', 'true_false', 'multi_true_false', 'essay', 'dropdown', 'short_answer'];
 /** The only question fields a student may receive; everything else (answer keys, explanations) stays secret. */
-export const PUBLIC_QUESTION_FIELDS = ['type', 'content', 'options', 'scoringMethod', 'choices', 'answerKind', 'units'];
+export const PUBLIC_QUESTION_FIELDS = ['type', 'content', 'options', 'scoringMethod', 'choices', 'answerKind', 'units', 'points', 'creditSteps', 'sharedLines', 'allowExpression'];
+// With a fixed page layout, omit unredacted OCR and crops from the answer sheet.
+export function sheetQuestions(questions, paper) {
+  return questions.map((q,i) => {
+    const num = Number.isSafeInteger(q.num) && q.num > 0 ? q.num : i+1;
+    const content = 'Câu gốc ' + num + ' · trang ' + paper.starts[i];
+    const options = (Array.isArray(q.options) ? q.options : []).map((value,j) => {
+      if (q.type === 'true_false' && /^(đúng|sai|true|false|correct|incorrect|đ|s)$/i.test(value.trim())) return value.trim();
+      if (q.type === 'dropdown') return 'Dòng ' + (j+1);
+      return String.fromCharCode(65+j);
+    });
+    return { ...q, content, options };
+  });
+}
+
 export const SHORT_ANSWER_MAX = 500;
 
 const isIndex = (v, length) => v !== '' && v != null && Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < length;
@@ -15,11 +29,56 @@ const normalizeText = (s, caseSensitive) => {
 
 /**
  * A typed number: digits with an optional `.` or `,` decimal mark and exponent; spaces are ignored.
+ * Integer fractions are supported with a nonzero denominator.
  * Thousands separators are not supported ("4,096" is 4.096). Anything else is NaN.
  */
 export function parseNumber(value) {
   const text = String(value ?? '').replace(/\s+/g, '').replace(',', '.');
+  const fraction = text.match(/^([+-]?\d+)\/([+-]?\d+)$/);
+  if (fraction) {
+    const a = Number(fraction[1]), b = Number(fraction[2]);
+    return Number.isSafeInteger(a) && Number.isSafeInteger(b) && b !== 0 ? a / b : NaN;
+  }
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text) ? Number(text) : NaN;
+}
+
+// No dynamic evaluation. Numeric expressions are opt-in and limited to a
+// small grammar with bounded input, recursion and exponent size.
+export function numericValue(value, allowExpression = false) {
+  const number = parseNumber(value);
+  if (Number.isFinite(number) || !allowExpression) return number;
+  const s = String(value).trim().replace(/,/g,'.').replace(/−/g,'-').replace(/×/g,'*').replace(/÷/g,'/');
+  if (!s || s.length > 160) return NaN;
+  const tokens = s.match(/sqrt|pi|π|√|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[^\s]/gi);
+  if (!tokens || tokens.length > 72) return NaN;
+  let i = 0;
+  const check = v => { if (!Number.isFinite(v)) throw Error(); return v; };
+  function expression(min = 0) {
+    const token = tokens[i++]?.toLowerCase();
+    let v;
+    if (token === '+' || token === '-') v = (token === '-' ? -1 : 1) * expression(3);
+    else if (token === 'pi' || token === 'π') v = Math.PI;
+    else if (token === '(' || token === 'sqrt' || token === '√') {
+      if (token !== '(' && tokens[i++] !== '(') throw Error();
+      v = expression();
+      if (tokens[i++] !== ')') throw Error();
+      if (token !== '(') v = Math.sqrt(v);
+    } else v = Number(token);
+    check(v);
+    for (;;) {
+      const op = tokens[i];
+      const p = op==='+' || op==='-' ? 1 : op==='*' || op==='/' ? 2 : op==='^' ? 4 : 0;
+      if (!p || p < min) return v;
+      i++;
+      const right = expression(op==='^' ? p : p+1);
+      if (op==='^' && (Math.abs(right)>100 || (!v&&!right))) throw Error();
+      v = check(op==='+'?v+right:op==='-'?v-right:op==='*'?v*right:op==='/'?v/right:v**right);
+    }
+  }
+  try {
+    const result = expression();
+    return i === tokens.length ? result : NaN;
+  } catch { return NaN; }
 }
 
 /** Whether a stored short-answer question's unit settings are usable. */
@@ -31,8 +90,26 @@ function validUnits(q) {
 }
 const hasUnits = q => Array.isArray(q.units) && q.units.length > 0;
 
+export function scorePlanError(questions) {
+  for (const q of questions) {
+    if (q?.creditSteps !== undefined) {
+      const s = q.creditSteps;
+      if (q.type !== 'multi_true_false' || !Array.isArray(s) || s.length !== q.options?.length ||
+          s.at(-1) !== 1 || s.some((x,i) => !Number.isFinite(x) || x < 0 || x > 1 || (i && x < s[i-1])))
+        return 'Tỉ lệ điểm đúng sai phải tăng dần và kết thúc ở 100%.';
+    }
+  }
+  if (!questions.some(q => q?.points !== undefined)) return '';
+  const graded = questions.filter(q => q?.type !== 'essay');
+  if (!graded.length || graded.some(q => !Number.isFinite(q?.points) || q.points <= 0 || q.points > 10) ||
+      questions.some(q => q?.type === 'essay' && q.points !== undefined))
+    return 'Mỗi câu chấm tự động cần có điểm lớn hơn 0. Tự luận được chấm riêng.';
+  const sum = graded.reduce((total,q) => total + q.points,0);
+  return Math.abs(sum - 10) > 1e-7 ? 'Tổng điểm đang là ' + Number(sum.toFixed(5)) + '/10. Hãy chia lại điểm.' : '';
+}
+
 /**
- * What is wrong with question `q`: null when it is usable, 'type', 'options' (what a student sees)
+ * What with question `q`: null when it is usable, 'type', 'options' (what a student sees)
  * or 'answer' (the key, checked only when `requireAnswers`).
  */
 export function questionProblem(q, requireAnswers = true) {
@@ -44,7 +121,8 @@ export function questionProblem(q, requireAnswers = true) {
     if (q.units !== undefined && !strings(q.units, 0, 20)) return 'options';
     if (!requireAnswers) return null;
     const numeric = q.answerKind === 'number';
-    const answersOk = strings(q.acceptedAnswers, 1, 20) && q.acceptedAnswers.every(a => a.trim() && a.length <= SHORT_ANSWER_MAX && (!numeric || Number.isFinite(parseNumber(a))));
+    if (q.allowExpression !== undefined && typeof q.allowExpression !== 'boolean') return 'answer';
+    const answersOk = strings(q.acceptedAnswers, 1, 20) && q.acceptedAnswers.every(a => a.trim() && a.length <= SHORT_ANSWER_MAX && (!numeric || Number.isFinite(numericValue(a,q.allowExpression))));
     const toleranceOk = q.tolerance === undefined || (typeof q.tolerance === 'number' && Number.isFinite(q.tolerance) && q.tolerance >= 0);
     const modeOk = q.toleranceMode === undefined || ['absolute', 'percent'].includes(q.toleranceMode);
     const caseOk = q.caseSensitive === undefined || typeof q.caseSensitive === 'boolean';
@@ -95,7 +173,7 @@ function shortAnswerCorrect(q, answer) {
     const typed = normalizeText(value, q.caseSensitive);
     return q.acceptedAnswers.some(a => normalizeText(a, q.caseSensitive) === typed);
   }
-  const typed = parseNumber(value);
+  const typed = numericValue(value,q.allowExpression);
   if (!Number.isFinite(typed)) return false;
   // With conversion factors any listed unit is accepted and compared in a common base; otherwise the unit must match.
   const convert = units && Array.isArray(q.unitFactors);
@@ -103,7 +181,8 @@ function shortAnswerCorrect(q, answer) {
   const actual = convert ? typed * q.unitFactors[unit] : typed;
   const scale = convert ? q.unitFactors[correctUnit] : 1;
   return q.acceptedAnswers.some(a => {
-    const expected = parseNumber(a) * scale;
+    const expected = numericValue(a,q.allowExpression) * scale;
+    if (!Number.isFinite(expected) || !Number.isFinite(actual)) return false;
     const allowed = q.toleranceMode === 'percent' ? Math.abs(expected) * (q.tolerance || 0) / 100 : (q.tolerance || 0) * scale;
     return Math.abs(actual - expected) <= allowed + 1e-9 * Math.max(1, Math.abs(expected));
   });
@@ -118,7 +197,9 @@ export function scoreQuestion(q, ans) {
     return Array.isArray(ans) && canonical(q.correctAnswer) === canonical(ans) ? 1 : 0;
   }
   if (type === 'multi_true_false') {
-    const ratio = q.correctAnswer.filter((v, j) => Array.isArray(ans) && ans[j] === v).length / q.options.length;
+    const count = q.correctAnswer.filter((v, j) => Array.isArray(ans) && ans[j] === v).length;
+    if (q.creditSteps) return count ? q.creditSteps[count - 1] : 0;
+    const ratio = count / q.options.length;
     return q.scoringMethod === 'gdpt_2018' ? (ratio === 1 ? 1 : ratio >= .75 ? .5 : ratio >= .5 ? .25 : ratio >= .25 ? .1 : 0) : ratio;
   }
   if (type === 'dropdown') {
@@ -131,14 +212,16 @@ export function scoreQuestion(q, ans) {
 
 /** Score out of 10 for already-validated questions. */
 export function scoreAnswers(questions, answers = {}) {
-  let correct = 0, gradable = 0;
+  let correct = 0, gradable = 0, earned = 0;
+  const weighted = questions.some(q => q.points !== undefined);
   questions.forEach((q, i) => {
     const points = scoreQuestion(q, answers[i]);
     if (points === null) return;
     gradable++;
     correct += points;
+    earned += points * (q.points ?? 0);
   });
-  return { score: gradable ? Number((correct / gradable * 10).toFixed(2)) : 0, correct, gradable };
+  return { score: gradable ? Number((weighted ? earned : correct / gradable * 10).toFixed(2)) : 0, correct, gradable };
 }
 
 /** A copy of `q` with options (and dropdown choices) reordered; the answer key follows them. `shuffle` returns a permuted copy. */
@@ -147,10 +230,12 @@ export function shuffleQuestionOptions(q, shuffle) {
   const order = shuffle(q.options.map((_, i) => i));
   if (q.type === 'dropdown') {
     const choiceOrder = shuffle(q.choices.map((_, i) => i));
-    return { ...q, options: order.map(i => q.options[i]), choices: choiceOrder.map(i => q.choices[i]),
+    return { ...q, ...(q.optionIds && {optionIds: order.map(i => q.optionIds[i])}),
+      ...(q.choiceIds && {choiceIds: choiceOrder.map(i => q.choiceIds[i])}),
+      options: order.map(i => q.options[i]), choices: choiceOrder.map(i => q.choices[i]),
       correctAnswer: order.map(i => choiceOrder.indexOf(Number(q.correctAnswer[i]))) };
   }
   const correctAnswer = q.type === 'multi_true_false' ? order.map(i => q.correctAnswer[i])
     : q.type === 'multiple' ? q.correctAnswer.map(i => order.indexOf(Number(i))) : order.indexOf(Number(q.correctAnswer));
-  return { ...q, options: order.map(i => q.options[i]), correctAnswer };
+  return { ...q, ...(q.optionIds && {optionIds: order.map(i => q.optionIds[i])}), options: order.map(i => q.options[i]), correctAnswer };
 }

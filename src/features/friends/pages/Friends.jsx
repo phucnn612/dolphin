@@ -1,8 +1,7 @@
 import { useState, useEffect } from "react";
-import { db } from "@/shared/config/firebase";
+import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc, onSnapshot, writeBatch } from "firebase/firestore";
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import { Copy, UserPlus, Trash2, Check, X } from "lucide-react";
 
 export default function Friends() {
   const { currentUser } = useAuth();
@@ -217,7 +216,7 @@ export default function Friends() {
       // Xóa phía người dùng hiện tại
       const batch = writeBatch(db);
       batch.delete(doc(db, "friendships", friendItem.id));
-      
+
       // Xóa phía đối phương để đảm bảo đồng bộ
       const qOpposite = query(
         collection(db, "friendships"),
@@ -258,20 +257,20 @@ export default function Friends() {
         </div>
 
         {/* Định danh cá nhân cực tối giản */}
-        <div className="flex items-center gap-3 bg-gray-50 border border-gray-200/80 px-4 py-2.5 rounded-2xl shadow-sm">
+        <div className="flex items-center gap-3 bg-gray-50 border border-gray-200/80 px-4 py-2.5 rounded">
           <div className="flex flex-col text-left">
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest leading-none">Định danh cá nhân</span>
             <div className="flex items-center gap-1.5 mt-1.5">
               <span className="text-sm font-bold text-gray-800">{currentUser?.displayName}</span>
-              <span className="text-xs font-bold text-blue-600 bg-blue-50/80 px-2.5 py-0.5 rounded-lg">#{currentUser?.shortId}</span>
+              <span className="text-xs font-bold text-blue-600 bg-blue-50/80 px-2.5 py-0.5 rounded">#{currentUser?.shortId}</span>
             </div>
           </div>
           <button
             onClick={() => copyToClipboard(`${currentUser?.displayName} #${currentUser?.shortId}`)}
-            className="p-2.5 bg-white hover:bg-gray-50 text-gray-500 hover:text-gray-800 border border-gray-200 rounded-xl transition-all shadow-xs active:scale-95 cursor-pointer flex items-center justify-center"
+            className="p-2.5 bg-white hover:bg-gray-50 text-gray-500 hover:text-gray-800 border border-gray-200 rounded cursor-pointer flex items-center justify-center text-action"
             title="Sao chép tên & ID của bạn"
           >
-            <Copy className="w-4 h-4" />
+            Sao chép
           </button>
         </div>
       </div>
@@ -282,13 +281,13 @@ export default function Friends() {
         <div className="lg:col-span-5 space-y-6">
           {/* Lời mời kết bạn đã nhận */}
           {incomingRequests.length > 0 && (
-            <div className="bg-white border border-gray-200/80 rounded-2xl p-6 shadow-xs animate-in fade-in slide-in-from-bottom-2 duration-300">
+            <div className="bg-white border border-gray-200/80 rounded p-6 slide-in-from-bottom-2">
               <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4 flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-emerald-600 animate-pulse" /> Lời mời đã nhận ({incomingRequests.length})
+                 Lời mời đã nhận ({incomingRequests.length})
               </h3>
               <div className="space-y-3">
                 {incomingRequests.map((req) => (
-                  <div key={req.id} className="flex items-center justify-between p-3.5 bg-gray-50 border border-gray-200/50 rounded-xl">
+                  <div key={req.id} className="flex items-center justify-between p-3.5 bg-gray-50 border border-gray-200/50 rounded">
                     <div className="flex flex-col text-left">
                       <span className="font-semibold text-gray-800 text-sm">{req.fromName}</span>
                       <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">ID: #{req.fromShortId}</span>
@@ -296,17 +295,17 @@ export default function Friends() {
                     <div className="flex gap-1.5">
                       <button
                         onClick={() => handleAcceptRequest(req)}
-                        className="p-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold flex items-center gap-1 text-[11px] transition-colors cursor-pointer shadow-xs"
+                        className="p-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold flex items-center gap-1 text-[11px] cursor-pointer"
                         title="Chấp nhận kết bạn"
                       >
-                        <Check className="w-3.5 h-3.5" /> Đồng ý
+                         Đồng ý
                       </button>
                       <button
                         onClick={() => handleDeclineRequest(req.id)}
-                        className="p-1.5 px-3 bg-gray-200/80 hover:bg-gray-200 text-gray-600 rounded-lg font-bold flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
+                        className="p-1.5 px-3 bg-gray-200/80 hover:bg-gray-200 text-gray-600 rounded font-bold flex items-center gap-1 text-[11px] cursor-pointer text-action"
                         title="Từ chối lời mời"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        Từ chối
                       </button>
                     </div>
                   </div>
@@ -316,9 +315,9 @@ export default function Friends() {
           )}
 
           {/* Form gửi lời mời kết bạn mới */}
-          <div className="bg-white border border-gray-200/80 rounded-2xl p-6 shadow-xs">
+          <div className="bg-white border border-gray-200/80 rounded p-6">
             <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4 flex items-center gap-2">
-              <UserPlus className="w-4 h-4 text-gray-400" /> Kết nối bạn mới
+               Kết nối bạn mới
             </h3>
             <div className="space-y-4">
               <div className="text-left">
@@ -328,7 +327,7 @@ export default function Friends() {
                   placeholder="Nhập tên hoặc dán dạng 'Họ Tên #ID'..."
                   value={searchName}
                   onChange={(e) => handleNameChange(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white text-sm font-medium text-gray-800 transition-all placeholder-gray-400"
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white text-sm font-medium text-gray-800 placeholder-gray-400"
                 />
               </div>
               <div className="text-left">
@@ -339,13 +338,13 @@ export default function Friends() {
                   value={searchId}
                   onChange={(e) => setSearchId(e.target.value)}
                   maxLength={4}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white text-sm font-medium text-gray-800 transition-all placeholder-gray-400"
+                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white text-sm font-medium text-gray-800 placeholder-gray-400"
                 />
               </div>
               <button
                 onClick={handleAddFriend}
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm shadow-xs transition-all active:scale-98 cursor-pointer mt-2"
+                className="w-full flex items-center justify-center gap-2 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-bold text-sm cursor-pointer mt-2"
               >
                 {loading ? "Đang gửi..." : "Gửi lời mời kết bạn"}
               </button>
@@ -355,12 +354,12 @@ export default function Friends() {
 
         {/* Cột phải: Danh sách bạn bè */}
         <div className="lg:col-span-7">
-          <div className="bg-white border border-gray-200/80 rounded-2xl p-6 shadow-xs min-h-[350px] flex flex-col">
+          <div className="bg-white border border-gray-200/80 rounded p-6 min-h-[350px] flex flex-col">
             <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4 text-left">
               Danh sách bạn bè ({friends.length})
             </h3>
             {friends.length === 0 ? (
-              <div className="flex-grow flex flex-col items-center justify-center py-12 text-gray-400 border border-dashed border-gray-200 rounded-xl bg-gray-50/50">
+              <div className="flex-grow flex flex-col items-center justify-center py-12 text-gray-400 border border-dashed border-gray-200 rounded bg-gray-50/50">
                 <p className="text-sm font-medium">Bạn chưa có bạn bè nào.</p>
                 <p className="text-[11px] text-gray-400 mt-0.5">Hãy dán ID định danh của đối phương để kết nối ngay!</p>
               </div>
@@ -369,15 +368,15 @@ export default function Friends() {
                 {friends.map((friend) => (
                   <div key={friend.id} className="flex items-center justify-between py-3.5 first:pt-0 last:pb-0 group">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-gray-700 group-hover:text-gray-900 transition-colors text-sm">{friend.friendName}</span>
-                      <span className="text-[10px] bg-gray-50 border border-gray-200/60 text-gray-400 px-2 py-0.5 rounded-lg font-bold">#{friend.friendShortId}</span>
+                      <span className="font-semibold text-gray-700 group-hover:text-gray-900 text-sm">{friend.friendName}</span>
+                      <span className="text-[10px] bg-gray-50 border border-gray-200/60 text-gray-400 px-2 py-0.5 rounded font-bold">#{friend.friendShortId}</span>
                     </div>
                     <button
                       onClick={() => handleRemoveFriend(friend)}
-                      className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100"
+                      className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer text-action"
                       title="Hủy kết bạn"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      Hủy kết bạn
                     </button>
                   </div>
                 ))}

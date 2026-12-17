@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CircleHelp } from 'lucide-react';
 
 export default function ExamSecurityHelp({ htmlFor, label, level, existingExam = false }) {
     const [open, setOpen] = useState(false);
@@ -36,7 +35,7 @@ export default function ExamSecurityHelp({ htmlFor, label, level, existingExam =
                     aria-controls={helpId} aria-describedby={open ? helpId : undefined}
                     onFocus={() => setOpen(true)}
                     onClick={() => { setPinned(!pinned); setOpen(!pinned); }}>
-                    <CircleHelp size={17} aria-hidden="true" />
+                    Chú giải
                 </button>
             </div>
             {open && <div id={helpId} role="tooltip" className="exam-security-help-content">

@@ -1,7 +1,7 @@
-import { Plus, Trash2 } from 'lucide-react';
+
 import RichTextEditor from '@/shared/components/RichTextEditor';
 
-const fieldClass = 'px-3 py-2 text-sm bg-white border border-gray-200 rounded-lg outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent';
+const fieldClass = 'px-3 py-2 text-sm bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent';
 
 /**
  * Rows, shared choice list and per-row key of a dropdown question.
@@ -26,7 +26,7 @@ export default function DropdownEditor({ question, onChange }) {
     });
 
     return (
-        <div className="space-y-4 p-4 bg-indigo-50/40 border border-indigo-200 rounded-xl text-sm">
+        <div className="space-y-4 p-4 bg-indigo-50/40 border border-indigo-200 rounded text-sm">
             <div className="space-y-2">
                 <p className="text-[11px] font-black uppercase tracking-wider text-gray-500">
                     Danh sách lựa chọn <span className="normal-case font-semibold text-gray-400">(dùng chung cho mọi dòng)</span>
@@ -36,15 +36,15 @@ export default function DropdownEditor({ question, onChange }) {
                         <div key={i} className="flex items-center gap-2">
                             <input value={c} onChange={(e) => setChoice(i, e.target.value)} placeholder={`Lựa chọn ${i + 1}`} aria-label={`Lựa chọn ${i + 1}`} className={`${fieldClass} w-full min-w-0`} />
                             {choices.length > 1 && (
-                                <button type="button" onClick={() => removeChoice(i)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded" title="Xóa lựa chọn">
-                                    <Trash2 className="w-4 h-4" />
+                                <button type="button" onClick={() => removeChoice(i)} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa lựa chọn">
+                                    Xóa
                                 </button>
                             )}
                         </div>
                     ))}
                 </div>
                 <button type="button" onClick={() => onChange({ choices: [...choices, ''] })} className="text-xs font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-1">
-                    <Plus className="w-3.5 h-3.5" /> Thêm lựa chọn
+                     Thêm lựa chọn
                 </button>
             </div>
 
@@ -67,14 +67,14 @@ export default function DropdownEditor({ question, onChange }) {
                             {choices.map((c, k) => <option key={k} value={k}>{c.trim() || `Lựa chọn ${k + 1}`}</option>)}
                         </select>
                         {rows.length > 1 && (
-                            <button type="button" onClick={() => removeRow(i)} className="mt-1 p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded" title="Xóa dòng">
-                                <Trash2 className="w-4 h-4" />
+                            <button type="button" onClick={() => removeRow(i)} className="mt-1 p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa dòng">
+                                Xóa
                             </button>
                         )}
                     </div>
                 ))}
                 <button type="button" onClick={addRow} className="text-xs font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-1">
-                    <Plus className="w-3.5 h-3.5" /> Thêm dòng
+                     Thêm dòng
                 </button>
             </div>
 

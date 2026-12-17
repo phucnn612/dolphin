@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import LandingPage from '@/features/home/pages/LandingPage';
 import Login from '@/features/auth/pages/Login';
 import ProtectedRoute from '@/features/auth/components/ProtectedRoute';
+import { useAuth } from '@/features/auth/hooks/useAuth';
 
 const loaders = {
   friends: () => import('@/features/friends/pages/Friends'),
@@ -24,9 +25,11 @@ const ReviewExam = lazy(loaders.review);
 const RecalculateScores = lazy(loaders.recalc);
 
 // Warm the most-visited pages while the browser is idle, so navigating to them is instant.
-// Skipped on metered / slow connections (Save-Data, 2g).
-function usePrefetchPages() {
+// Skipped on metered / slow connections (Save-Data, 2g), and for signed-out visitors,
+// who can only reach the landing and login pages.
+function usePrefetchPages(signedIn) {
   useEffect(() => {
+    if (!signedIn) return;
     const conn = navigator.connection;
     if (conn?.saveData || /2g/.test(conn?.effectiveType || '')) return;
     const queue = [loaders.student, loaders.teacher, loaders.manage, loaders.takeExam, loaders.review];
@@ -40,11 +43,12 @@ function usePrefetchPages() {
     };
     handle = idle(next);
     return () => cancel(handle);
-  }, []);
+  }, [signedIn]);
 }
 
 export default function AppRoutes() {
-  usePrefetchPages();
+  const { currentUser } = useAuth();
+  usePrefetchPages(Boolean(currentUser));
   return (
     <Suspense fallback={<div role="status" className="py-20 text-center text-gray-500">Đang mở không gian học tập…</div>}>
       <Routes>

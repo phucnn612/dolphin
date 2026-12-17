@@ -9,10 +9,43 @@
  *   <MathText text="Tính $x^2 + y^2$ và $$\int_0^1 f(x) dx$$" />
  */
 
+import 'katex/dist/katex.min.css'; // loaded with the first math on screen, not on the landing page
+import 'katex/contrib/mhchem';
+import katex from 'katex';
+import ExamImage from './ExamImage';
 import { Component, memo, useMemo } from 'react';
-import { InlineMath, BlockMath } from 'react-katex';
-import 'katex/dist/katex.min.css';
 import { normalizeUnicodeToLatex, normalizeWordMangledMath, tokenizeMath } from '../math/mathUtils';
+
+// Rendered KaTeX HTML by formula, shared by every MathText: a question re-mounted on the next
+// page (or in review) reuses its markup instead of laying out the formula again. Bounded.
+const htmlCache = new Map();
+const CACHE_LIMIT = 2000;
+const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+function renderMath(math, displayMode) {
+  const key = (displayMode ? 'B' : 'I') + math;
+  let html = htmlCache.get(key);
+  if (html === undefined) {
+    try {
+      html = katex.renderToString(math, { displayMode, throwOnError: false });
+    } catch (error) {
+      // Same contract as react-katex: parse/type errors show their message, anything else
+      // reaches MathErrorBoundary.
+      if (!(error instanceof katex.ParseError || error instanceof TypeError)) throw error;
+      html = escapeHtml(String(error.message));
+    }
+    if (htmlCache.size >= CACHE_LIMIT) htmlCache.delete(htmlCache.keys().next().value);
+    htmlCache.set(key, html);
+  }
+  return html;
+}
+
+function KatexMath({ math, block }) {
+  const html = renderMath(math, block);
+  return block
+    ? <div data-testid="react-katex" dangerouslySetInnerHTML={{ __html: html }} />
+    : <span data-testid="react-katex" dangerouslySetInnerHTML={{ __html: html }} />;
+}
 
 const IMG_STYLE = { maxWidth: '100%', height: 'auto', display: 'inline-block', margin: '0 5px', verticalAlign: 'middle' };
 
@@ -39,17 +72,17 @@ function MathText({ text, className = '' }) {
           return (
             <span key={i} className="block my-2">
               <MathErrorBoundary fallback={token.content}>
-                <BlockMath math={token.content} />
+                <KatexMath math={token.content} block />
               </MathErrorBoundary>
             </span>
           );
         }
         if (token.type === 'image') {
-          return <img key={i} src={token.content} alt="Hình minh họa trong đề" loading="lazy" decoding="async" style={IMG_STYLE} />;
+          return <ExamImage key={i} src={token.content} alt="Hình minh họa trong đề" loading="lazy" decoding="async" style={IMG_STYLE} />;
         }
         return (
           <MathErrorBoundary key={i} fallback={`$${token.content}$`}>
-            <InlineMath math={token.content} />
+            <KatexMath math={token.content} />
           </MathErrorBoundary>
         );
       })}

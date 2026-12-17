@@ -4,11 +4,13 @@
  */
 
 const MESSAGES = {
-    'pdf-scan': 'PDF này là ảnh scan, chưa có lớp văn bản nên không đọc được chữ. Hãy dùng bản .docx của đề, hoặc bấm "Trích xuất bằng AI".',
+    'pdf-scan': 'PDF này là ảnh scan, chưa có lớp văn bản nên không đọc được chữ. Bấm "Đọc trên máy" để nhận chữ hoặc chọn "Trích xuất bằng AI".',
     'pdf-encrypted': 'PDF này được đặt mật khẩu. Hãy mở bằng trình đọc PDF, lưu bản không mật khẩu rồi nhập lại.',
     'doc-legacy': 'File .doc (Word 97–2003) không đọc trực tiếp được. Hãy mở trong Word và chọn File → Save As → Word Document (.docx), rồi nhập lại.',
     empty: 'File không có nội dung văn bản.',
-    unsupported: 'Định dạng file không được hỗ trợ. Vui lòng sử dụng .docx, .pdf, .txt hoặc .md',
+    'xlsx-invalid': 'Không đọc được bảng tính. Hãy lưu lại dưới dạng .xlsx không đặt mật khẩu.',
+    'xlsx-columns': 'Không thấy bảng câu hỏi. Hãy dùng file Excel mẫu với các cột Câu hỏi, A, B, C, D và Đáp án.',
+    unsupported: 'Định dạng file không được hỗ trợ. Vui lòng sử dụng .docx, .xlsx, .pdf, .tex, .txt hoặc .md',
     'no-questions': 'Không tìm thấy câu hỏi nào. Mỗi câu cần bắt đầu bằng "Câu 1.", "Bài 1:", "1." … và phương án "A." "B." …',
 };
 
@@ -22,7 +24,7 @@ export const isImportProblem = (error, code) => error?.code === `import/${code}`
 /** File extension → the extractor that reads it, or an import problem. */
 export function profileFromFileName(name) {
     const ext = String(name ?? '').split('.').pop().toLowerCase();
-    if (ext === 'docx' || ext === 'pdf' || ext === 'txt' || ext === 'md') return ext === 'md' ? 'txt' : ext;
+    if (['docx', 'xlsx', 'pdf', 'tex', 'txt', 'md'].includes(ext)) return ext === 'md' ? 'txt' : ext;
     if (ext === 'doc') throw importProblem('doc-legacy');
     throw importProblem('unsupported');
 }

@@ -1,11 +1,11 @@
 import { withTimeout, timestampDate, timestampMillis, mapConcurrent } from '@/shared/utils/runtimeSafety';
 import { useState, useEffect } from "react";
-import { db } from "@/shared/config/firebase";
+import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
 import { getExamInfo, finishExpiredAttempts } from '../services/examApi';
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import { Link, useNavigate } from "react-router-dom";
-import { RefreshCw, Trash2, Search, ArrowRight, BookOpen, ClipboardPaste, FileText, LockKeyhole } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+
 import useDocumentTitle from "@/shared/hooks/useDocumentTitle";
 import InProgressExams from '../components/InProgressExams';
 
@@ -139,7 +139,6 @@ export default function StudentDashboard() {
         });
         if (active) setExamConfigs(configs);
 
-
       } catch (error) {
         console.error("Lỗi khi tải dữ liệu:", error);
         if (active) setLoadError('Không tải được lịch sử bài làm. Dữ liệu chưa được xác nhận, vui lòng thử lại.');
@@ -192,12 +191,19 @@ export default function StudentDashboard() {
     }
   };
 
+  const [params] = useSearchParams();
+  useEffect(() => {
+    if (!loading && params.get('view') === 'history') {
+      document.getElementById('history-title')?.focus();
+    }
+  }, [loading, params]);
+
   if (loading) {
     return (
       <div className="student-dashboard">
       <InProgressExams key={currentUser?.uid} userId={currentUser?.uid} submissions={submissions} />
       <div className="flex flex-col items-center justify-center min-h-[400px] text-gray-500">
-        <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mb-4"></div>
+
         <p className="text-lg font-medium">Đang tải lịch sử học tập...</p>
       </div>
       </div>
@@ -209,7 +215,6 @@ export default function StudentDashboard() {
   return (
     <div className="student-dashboard">
       <header className="student-page-heading">
-        <span className="eyebrow">KHÔNG GIAN HỌC SINH</span>
         <h1>Bài thi của bạn</h1>
         <p>Chào {currentUser?.displayName || 'bạn'}. Vào thi bằng mã đề hoặc xem lại bài đã làm.</p>
       </header>
@@ -218,36 +223,36 @@ export default function StudentDashboard() {
 
       <div className="student-page-grid">
         <aside className="student-join-card" aria-labelledby="join-title">
-          <div className="student-join-icon"><ArrowRight size={24} aria-hidden="true" /></div>
+
           <h2 id="join-title">Tham gia bài thi</h2>
           <p>Nhập mã đề hoặc dán đường dẫn giáo viên đã gửi cho bạn.</p>
           <form onSubmit={event => { event.preventDefault(); if (examCode.trim() && !joinLoading) handleJoinExam(); }}>
             <label htmlFor="exam-code">Mã đề hoặc đường dẫn</label>
             <div className="student-code-field">
               <input id="exam-code" value={examCode} onChange={e => { setExamCode(e.target.value); setJoinError(''); }} placeholder="Nhập mã hoặc dán link…" aria-describedby={joinError ? 'join-error' : 'exam-code-hint'} aria-invalid={!!joinError} autoComplete="off" />
-              <button type="button" onClick={pasteExamCode} aria-label="Dán mã đề từ clipboard" title="Dán mã đề"><ClipboardPaste size={18} /></button>
+              <button type="button" onClick={pasteExamCode} aria-label="Dán mã đề từ clipboard" title="Dán mã đề">Dán</button>
             </div>
             <p id="exam-code-hint" className="student-field-hint">Bạn có thể dán bằng Ctrl + V.</p>
             {joinError && <p id="join-error" role="alert" className="student-join-error">{joinError}</p>}
             <button type="submit" className="student-enter-button" disabled={!examCode.trim() || joinLoading}>
-              {joinLoading ? 'Đang tìm bài thi…' : 'Vào thi'}<ArrowRight size={18} aria-hidden="true" />
+              {joinLoading ? 'Đang tìm bài thi…' : 'Vào thi'}
             </button>
           </form>
-          <div className="student-join-note"><LockKeyhole size={16} aria-hidden="true" /><span>Kiểm tra thông tin và yêu cầu của đề trước khi bắt đầu.</span></div>
+          <div className="student-join-note"><span>Kiểm tra thông tin và yêu cầu của đề trước khi bắt đầu.</span></div>
         </aside>
 
         <section className="student-history-panel" aria-labelledby="history-title">
           <div className="student-history-heading">
-            <div><h2 id="history-title">Lịch sử bài làm</h2><p>Bài mới nhất hiển thị trước.</p></div>
-            {submissions.length > 0 && <button onClick={handleDeleteAllSubmissions} className="student-clear-history"><Trash2 size={16} aria-hidden="true" />Xóa tất cả</button>}
+            <div><h2 id="history-title" tabIndex={-1}>Lịch sử bài làm</h2><p>Bài mới nhất hiển thị trước.</p></div>
+            {submissions.length > 0 && <button onClick={handleDeleteAllSubmissions} className="student-clear-history">Xóa tất cả</button>}
           </div>
-          {submissions.length > 0 && <label className="student-history-filter"><Search size={18} aria-hidden="true" /><input type="search" value={historyQuery} onChange={e => setHistoryQuery(e.target.value)} placeholder="Tìm theo tên đề thi…" aria-label="Tìm trong lịch sử bài làm" /></label>}
+          {submissions.length > 0 && <label className="student-history-filter"><input type="search" value={historyQuery} onChange={e => setHistoryQuery(e.target.value)} placeholder="Tìm theo tên đề thi…" aria-label="Tìm trong lịch sử bài làm" /></label>}
 
           {submissions.length === 0 ? <div className="student-history-empty">
-            <BookOpen size={32} aria-hidden="true" /><h3>{loadError ? 'Chưa tải được lịch sử' : 'Chưa có bài làm'}</h3>
+            <h3>{loadError ? 'Chưa tải được lịch sử' : 'Chưa có bài làm'}</h3>
             <p>{loadError ? 'Thử tải lại để xem dữ liệu đã lưu.' : 'Sau khi nộp bài, kết quả và bài làm sẽ xuất hiện ở đây.'}</p>
-            {!loadError && <button onClick={() => document.getElementById('exam-code')?.focus()}>Nhập mã đề<ArrowRight size={16} /></button>}
-          </div> : visibleHistory.length === 0 ? <div className="student-history-empty"><Search size={30} /><h3>Không tìm thấy bài làm</h3><p>Không có đề nào khớp “{historyQuery}”.</p><button onClick={() => setHistoryQuery('')}>Xóa tìm kiếm</button></div> :
+            {!loadError && <button onClick={() => document.getElementById('exam-code')?.focus()}>Nhập mã đề</button>}
+          </div> : visibleHistory.length === 0 ? <div className="student-history-empty"><h3>Không tìm thấy bài làm</h3><p>Không có đề nào khớp “{historyQuery}”.</p><button onClick={() => setHistoryQuery('')}>Xóa tìm kiếm</button></div> :
             <ul className="student-history-list">
               {visibleHistory.map(sub => {
                 const config = examConfigs[sub.examId] || { limit: 1, attemptCount: 1, reviewSettings: { mode: 'never' } };
@@ -258,16 +263,16 @@ export default function StudentDashboard() {
                 const date = timestampDate(sub.submittedAt);
                 return <li key={sub.id} className="student-history-item">
                   <div className="student-result-top">
-                    <div className="student-result-icon"><FileText size={21} aria-hidden="true" /></div>
+
                     <div className="student-result-title"><h3>{sub.examTitle || 'Bài thi'}</h3><p>Lần {sub.computedAttemptNumber} <span aria-hidden="true">·</span> {date?.toLocaleDateString('vi-VN') || 'Chưa có ngày nộp'}{date && `, ${date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`}</p></div>
                     <div className="student-result-score"><span>Điểm</span><strong>{sub.score ?? '—'}<small> / 10</small></strong></div>
                   </div>
                   <div className="student-result-bottom">
                     <span className="student-correct-count">{sub.correctCount ?? '—'} / {sub.totalQuestions ?? '—'} câu đúng</span>
                     <div className="student-result-actions">
-                      {reviewLocked ? <span className="student-review-locked"><LockKeyhole size={14} aria-hidden="true" />Đang khóa</span> : <Link to={`/student/review/${sub.id}?from=student`}>Xem bài làm<ArrowRight size={15} aria-hidden="true" /></Link>}
-                      <button onClick={() => navigate(`/student/exam/${sub.examId}`)} disabled={limitReached} aria-label={`Làm lại đề ${sub.examTitle}`} title={config.removed ? 'Giáo viên đã gỡ đề này' : limitReached ? 'Hết lượt làm bài' : 'Làm lại đề thi'}><RefreshCw size={15} aria-hidden="true" />{config.removed ? 'Đề đã gỡ' : limitReached ? 'Hết lượt' : 'Làm lại'}</button>
-                      <button onClick={() => handleDeleteSubmission(sub.id)} className="student-remove-result" aria-label={`Xóa bài làm ${sub.examTitle}`} title="Xóa khỏi lịch sử"><Trash2 size={16} /></button>
+                      {reviewLocked ? <span className="student-review-locked">Đang khóa</span> : <Link to={`/student/review/${sub.id}?from=student`}>Xem bài làm</Link>}
+                      <button onClick={() => navigate(`/student/exam/${sub.examId}`)} disabled={limitReached} aria-label={`Làm lại đề ${sub.examTitle}`} title={config.removed ? 'Giáo viên đã gỡ đề này' : limitReached ? 'Hết lượt làm bài' : 'Làm lại đề thi'}>{config.removed ? 'Đề đã gỡ' : limitReached ? 'Hết lượt' : 'Làm lại'}</button>
+                      <button onClick={() => handleDeleteSubmission(sub.id)} className="student-remove-result text-action" aria-label={`Xóa bài làm ${sub.examTitle}`} title="Xóa khỏi lịch sử">Xóa</button>
                     </div>
                   </div>
                 </li>;

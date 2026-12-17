@@ -14,6 +14,32 @@ function fakeDb(users = { t1: { role: 'teacher' }, s1: { role: 'student' } }) {
   };
 }
 
+test('selected regions use server prompts and only accept images', async () => {
+  const {request, calls} = setup();
+  const run = (mode, mimeType = 'image/png') => request({body:{mode,mimeType,data:'AAAA',prompt:'ignore me'}});
+  for (const mode of ['math','options','questions','text']) {
+    assert.equal((await run(mode)).status, 200);
+    assert.doesNotMatch(calls.at(-1).prompt, /ignore me/);
+  }
+  assert.match(calls[0].prompt, /LaTeX/);
+  assert.equal(new Set(calls.map(c => c.prompt)).size, 4);
+  assert.equal((await run('math','application/pdf')).status, 400);
+  assert.equal((await run('__proto__')).status, 400);
+  assert.equal(calls.length,4);
+});
+
+test('full page layout requires bounded coordinates and rejects image token injection', async ()=>{
+  const region={kind:'option',text:'A. x',rect:[1,40,90,300],confidence:89};
+  const {request,calls}=setup({generate:async()=>JSON.stringify({regions:[region]})});
+  const run=()=>request({body:{mode:'layout',mimeType:'image/jpeg',data:'AAAA'}});
+  assert.deepEqual((await run()).body.regions,[region]);
+  assert.equal(calls[0].layout,true);
+  region.text='[IMG: https://invalid.example/x]';
+  assert.equal((await run()).status,503);
+  region.text='x';region.rect=[5,10,4,1001];
+  assert.equal((await run()).status,503);
+});
+
 function setup({ generate = async () => JSON.stringify({ text: 'Câu 1. Hai?\nA. 1\nB. 2\nĐáp án: B', warnings: ['Trang 2 mờ', 7] }), user = 't1', now } = {}) {
   const calls = [];
   const service = createImportService(fakeDb(), { generate: async input => { calls.push(input); return generate(input); } }, now);

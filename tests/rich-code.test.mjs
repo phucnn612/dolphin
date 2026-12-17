@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { highlightCode, guessLanguage } from '../src/shared/utils/highlightCode.js';
 import { isRichHtml, decodeTextEntities, mergeCodeBlocks } from '../src/shared/utils/richText.js';
-import { detectCodeLines, looksLikeCode } from '../src/features/exams/parsers/codeDetector.js';
+import { detectCodeLines, looksLikeCode } from '../src/features/exams/parsers/textKind.js';
 import { convertAsciiMathToLatex, restoreCodeCalls } from '../src/shared/math/asciiMathParser.js';
 
 test('Python floor division is an operator, including inside the screenshot example', () => {

@@ -24,7 +24,7 @@ const VIETNAMESE = /[À-ÃÈ-ÊÌÍÒ-ÕÙÚÝà-ãè-êìíò-õùúýĂăĐđ�
 const MATH_FUNCS = /^(sin|cos|tan|cot|sec|csc|log|ln|lg|exp|sqrt|lim|max|min|abs|arcsin|arccos|arctan|det|mod)$/i;
 
 /** A stem that announces a program listing: the assignments below it are code. */
-export const CODE_CONTEXT_HINT = /(?:đoạn\s*(?:mã|code|lệnh|chương\s*trình)|chương\s*trình\s*(?:sau|dưới|này)|hàm\s+(?:sau|trên)|thủ\s+tục\s+sau|sau\s+khi\s+(?:thực\s+hiện|chạy)|khi\s+chạy|chạy\s+(?:đoạn|chương\s+trình|hàm)|in\s+ra|ngôn\s*ngữ\s*lập\s*trình|lập\s*trình|thuật\s*toán|mã\s*giả)/i;
+const CODE_CONTEXT_HINT = /(?:đoạn\s*(?:mã|code|lệnh|chương\s*trình)|chương\s*trình\s*(?:sau|dưới|này)|hàm\s+(?:sau|trên)|thủ\s+tục\s+sau|sau\s+khi\s+(?:thực\s+hiện|chạy)|khi\s+chạy|chạy\s+(?:đoạn|chương\s+trình|hàm)|in\s+ra|ngôn\s*ngữ\s*lập\s*trình|lập\s*trình|thuật\s*toán|mã\s*giả)/i;
 
 const CODE_START = new RegExp([
     '#\\s*(include|define|import|pragma)\\b', 'import\\s+[\\w.{*]', 'from\\s+[\\w.]+\\s+import\\b', 'using\\s+(namespace|System)\\b', 'package\\s+\\w',
@@ -72,7 +72,7 @@ const SNAKE_NAME = /\b[A-Za-z]{2,}\w*_[A-Za-z]\w+\b|\b[A-Za-z]\w*_[A-Za-z]{2,}\w
  *   neutral    – braces or a comment: code only next to code
  *   lock       – Vietnamese or $…$ outside strings: never code
  */
-export function scoreLine(raw) {
+function scoreLine(raw) {
     const line = String(raw ?? '').replace(/\u00A0/g, ' ');
     const trimmed = line.trim();
     const out = { code: 0, math: 0, strong: false, contextual: false, neutral: false, lock: null, evidence: [] };
@@ -202,7 +202,7 @@ export function isCodeLine(text) {
  * @param {boolean} [opts.context]              the text sits under a stem that announces code
  * @returns {Array<'code'|'math'|'prose'|'ambiguous'>}
  */
-export function classifyLines(plains, { skip = () => false, known = () => false, boundary = () => false, context = false } = {}) {
+function classifyLines(plains, { skip = () => false, known = () => false, boundary = () => false, context = false } = {}) {
     const scores = plains.map((p) => scoreLine(p));
     const skipped = plains.map((_, i) => skip(i));
     // A stem announcing a listing ("Đoạn code sau in ra gì?") puts the lines below it in code context.
@@ -244,4 +244,21 @@ export function classifyLines(plains, { skip = () => false, known = () => false,
         if (j > i && isCode[j]) for (let k = i; k < j; k++) isCode[k] = true;
     }
     return kinds.map((k, i) => (isCode[i] ? 'code' : skipped[i] ? 'prose' : k));
+}
+
+/**
+ * Decide which lines (array of plain strings) are code.
+ * @param {string[]} plains
+ * @param {(i:number)=>boolean} [skip] lines that must never be code (question/option/answer lines)
+ * @param {(i:number)=>boolean} [known] lines already marked as code by the source file
+ * @param {(i:number)=>boolean} [boundary] a new question starts here (resets the "listing below" context)
+ * @returns {boolean[]}
+ */
+export function detectCodeLines(plains, skip = () => false, known = () => false, boundary = () => false) {
+    return classifyLines(plains, { skip, known, boundary }).map((k) => k === 'code');
+}
+
+/** Single snippet (e.g. one option) – code only with strong evidence. */
+export function looksLikeCode(text) {
+    return classifyText(text).kind === 'code';
 }

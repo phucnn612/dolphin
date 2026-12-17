@@ -23,6 +23,8 @@ const call = name => async input => {
   }
   return body;
 };
+export const storeExamImage = call('storeExamImage');
+export const getExamImage = call('getExamImage');
 export const publishExam = call('publishExam');
 export const getExamInfo = call('getExamInfo');
 export const startAttempt = call('startAttempt');
@@ -32,4 +34,5 @@ export const finishExpiredAttempts = call('finishExpiredAttempts');
 export const getReview = call('getReview');
 export const deleteExam = call('deleteExam');
 export const updateExamSettings = call('updateExamSettings');
+export const manageKeys = call('manageKeys');
 export const recalculateSubmission = call('recalculateSubmission');

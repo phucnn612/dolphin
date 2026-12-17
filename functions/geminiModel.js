@@ -4,7 +4,8 @@ import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
 // environment (Vercel → Environment Variables), never in a VITE_ variable.
 export function createGeminiModel({ apiKey = process.env.GEMINI_API_KEY, model = process.env.GEMINI_MODEL || 'gemini-2.5-flash' } = {}) {
   if (!apiKey) throw new Error('GEMINI_API_KEY is not set');
-  const client = new GoogleGenerativeAI(apiKey).getGenerativeModel({
+  const sdk = new GoogleGenerativeAI(apiKey);
+  const client = sdk.getGenerativeModel({
     model,
     generationConfig: {
       temperature: 0,
@@ -16,9 +17,20 @@ export function createGeminiModel({ apiKey = process.env.GEMINI_API_KEY, model =
       },
     },
   });
+  const regionClient = sdk.getGenerativeModel({ model, generationConfig:{
+    temperature:0, responseMimeType:'application/json', responseSchema:{
+      type:SchemaType.OBJECT, required:['regions'], properties:{
+        regions:{type:SchemaType.ARRAY, items:{type:SchemaType.OBJECT,
+          required:['kind','text','rect','confidence'],properties:{
+            kind:{type:SchemaType.STRING},text:{type:SchemaType.STRING},
+            rect:{type:SchemaType.ARRAY,items:{type:SchemaType.INTEGER}},confidence:{type:SchemaType.INTEGER},
+          }}},
+      },
+    },
+  }});
   return {
-    async generate({ mimeType, data, prompt }) {
-      const result = await client.generateContent([{ inlineData: { mimeType, data } }, { text: prompt }]);
+    async generate({ mimeType, data, prompt, layout }) {
+      const result = await (layout ? regionClient : client).generateContent(data ? [{ inlineData: { mimeType, data } }, { text: prompt }] : prompt);
       return result.response.text();
     },
   };

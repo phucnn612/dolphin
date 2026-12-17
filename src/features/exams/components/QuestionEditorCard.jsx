@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, Trash2, ChevronUp, ChevronDown, Check } from 'lucide-react';
+
 import RichTextEditor from '@/shared/components/RichTextEditor';
 import { normalizeExplanation } from '@/shared/utils/richText';
 import { TYPE_OPTIONS, convertQuestionType, hasOptionList } from '../utils/questionEditing';
@@ -53,29 +53,31 @@ export default function QuestionEditorCard({ question, onChange, onDone, onDelet
     };
 
     return (
-        <div className="p-4 bg-white border-2 border-blue-200 rounded-xl space-y-3 shadow-sm">
+        <div className="p-4 bg-white border-2 border-blue-200 rounded space-y-3">
             <div className="flex items-center justify-between gap-2">
                 <select
                     value={type}
                     onChange={(e) => onChange(convertQuestionType(q, e.target.value))}
-                    className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white text-gray-700 outline-none focus:ring-1 focus:ring-blue-400"
+                    className="text-xs border border-gray-200 rounded px-2 py-1.5 bg-white text-gray-700 outline-none focus:ring-1 focus:ring-blue-400"
                 >
                     {TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
                 <div className="flex items-center gap-1">
                     {onDelete && (
-                        <button type="button" onClick={onDelete} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg" title="Xóa câu hỏi">
-                            <Trash2 className="w-4 h-4" />
+                        <button type="button" onClick={onDelete} className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa câu hỏi">
+                            Xóa
                         </button>
                     )}
                     {onDone && (
-                        <button type="button" onClick={onDone} className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-                            <Check className="w-3.5 h-3.5" /> Xong
+                        <button type="button" onClick={onDone} className="flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-blue-600 text-white rounded hover:bg-blue-700">
+                             Xong
                         </button>
                     )}
                 </div>
             </div>
 
+            {q.ocrUncertain&&<button type="button" onClick={()=>set({ocrUncertain:false})}>Đã đối chiếu số và nhãn OCR với đề gốc</button>}
+            {(q.keyConflict||q.ocrKeyReview)&&<button type="button" onClick={()=>set({keyConflict:false,ocrKeyReview:false})}>Đã kiểm tra và xác nhận đáp án hiện tại</button>}
             <RichTextEditor value={q.content} onChange={(v) => set({ content: v })} placeholder="Nội dung câu hỏi…" minHeight={72} />
 
             {type === 'short_answer' && <ShortAnswerEditor question={q} onChange={set} />}
@@ -118,16 +120,16 @@ export default function QuestionEditorCard({ question, onChange, onDone, onDelet
                                     />
                                 </div>
                                 {type !== 'true_false' && options.length > 1 && (
-                                    <button type="button" onClick={() => removeOption(i)} className="mt-1.5 p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded" title="Xóa đáp án">
-                                        <Trash2 className="w-4 h-4" />
+                                    <button type="button" onClick={() => removeOption(i)} className="mt-1.5 p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa đáp án">
+                                        Xóa
                                     </button>
                                 )}
                             </div>
                         );
                     })}
                     {type !== 'true_false' && (
-                        <button type="button" onClick={addOption} className="w-full py-2 border-2 border-dashed border-blue-200 hover:border-blue-500 text-blue-600 rounded-lg text-xs font-bold flex items-center justify-center gap-1">
-                            <Plus className="w-3.5 h-3.5" /> Thêm đáp án
+                        <button type="button" onClick={addOption} className="w-full py-2 border-2 border-dashed border-blue-200 hover:border-blue-500 text-blue-600 rounded text-xs font-bold flex items-center justify-center gap-1">
+                             Thêm đáp án
                         </button>
                     )}
                 </div>
@@ -147,11 +149,11 @@ export default function QuestionEditorCard({ question, onChange, onDone, onDelet
 export function MoveButtons({ index, total, onMove }) {
     return (
         <div className="flex flex-col">
-            <button type="button" disabled={index === 0} onClick={() => onMove(index, index - 1)} className="p-0.5 text-gray-400 hover:text-blue-600 disabled:opacity-30" title="Lên">
-                <ChevronUp className="w-4 h-4" />
+            <button type="button" disabled={index === 0} onClick={() => onMove(index, index - 1)} className="p-0.5 text-gray-400 hover:text-blue-600 disabled:opacity-30 text-action" title="Lên">
+                Lên
             </button>
-            <button type="button" disabled={index === total - 1} onClick={() => onMove(index, index + 1)} className="p-0.5 text-gray-400 hover:text-blue-600 disabled:opacity-30" title="Xuống">
-                <ChevronDown className="w-4 h-4" />
+            <button type="button" disabled={index === total - 1} onClick={() => onMove(index, index + 1)} className="p-0.5 text-gray-400 hover:text-blue-600 disabled:opacity-30 text-action" title="Xuống">
+                Xuống
             </button>
         </div>
     );

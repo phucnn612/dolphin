@@ -1,0 +1,224 @@
+{
+  "real": {
+    "documents": 361,
+    "errors": 0,
+    "sameCount": 361,
+    "expected": 15424,
+    "found": 15424,
+    "missingStem": 5,
+    "missingChoice": 19,
+    "wrongCount": 26,
+    "filled": 15374,
+    "aligned": 15395,
+    "labelled": 15414,
+    "keys": 15366,
+    "correctKeys": 15366,
+    "completeKeys": 15361
+  },
+  "synthetic": {
+    "word": {
+      "total": 200,
+      "pass": 200,
+      "holdout": 40,
+      "passedHoldout": 40,
+      "flagged": 0,
+      "medianMs": 6,
+      "checks": {
+        "count": 200,
+        "stem": 200,
+        "choices": 200,
+        "key": 200,
+        "structure": 200
+      }
+    },
+    "group": {
+      "total": 100,
+      "pass": 100,
+      "holdout": 20,
+      "passedHoldout": 20,
+      "flagged": 0,
+      "medianMs": 7,
+      "checks": {
+        "count": 100,
+        "stem": 100,
+        "choices": 100,
+        "key": 100,
+        "structure": 100
+      }
+    },
+    "math": {
+      "total": 200,
+      "pass": 200,
+      "holdout": 40,
+      "passedHoldout": 40,
+      "flagged": 0,
+      "medianMs": 10,
+      "checks": {
+        "count": 200,
+        "stem": 200,
+        "choices": 200,
+        "key": 200,
+        "structure": 200
+      }
+    },
+    "calculus": {
+      "total": 100,
+      "pass": 100,
+      "holdout": 20,
+      "passedHoldout": 20,
+      "flagged": 0,
+      "medianMs": 7,
+      "checks": {
+        "count": 100,
+        "stem": 100,
+        "choices": 100,
+        "key": 100,
+        "structure": 100
+      }
+    },
+    "pdf": {
+      "total": 200,
+      "pass": 200,
+      "holdout": 40,
+      "passedHoldout": 40,
+      "flagged": 0,
+      "medianMs": 754.5,
+      "checks": {
+        "count": 200,
+        "stem": 200,
+        "choices": 200,
+        "key": 200,
+        "structure": 200
+      }
+    },
+    "scan": {
+      "total": 100,
+      "pass": 98,
+      "holdout": 20,
+      "passedHoldout": 19,
+      "flagged": 12,
+      "medianMs": 4063.5,
+      "checks": {
+        "count": 100,
+        "stem": 100,
+        "choices": 98,
+        "key": 100,
+        "structure": 100
+      }
+    },
+    "photo": {
+      "total": 100,
+      "pass": 98,
+      "holdout": 20,
+      "passedHoldout": 19,
+      "flagged": 19,
+      "medianMs": 3293.5,
+      "checks": {
+        "count": 100,
+        "stem": 100,
+        "choices": 98,
+        "key": 100,
+        "structure": 100
+      }
+    }
+  },
+  "passed": 996,
+  "failures": [
+    {
+      "kind": "scan",
+      "i": 4,
+      "holdout": true,
+      "flagged": true,
+      "count": true,
+      "stem": true,
+      "choices": false,
+      "key": true,
+      "structure": true,
+      "actual": [
+        [
+          1,
+          [
+            "113",
+            "110",
+            "1M",
+            "112"
+          ]
+        ]
+      ],
+      "ms": 3738,
+      "pass": false
+    },
+    {
+      "kind": "scan",
+      "i": 92,
+      "holdout": false,
+      "flagged": true,
+      "count": true,
+      "stem": true,
+      "choices": false,
+      "key": true,
+      "structure": true,
+      "actual": [
+        [
+          1,
+          [
+            "289",
+            "266",
+            "287",
+            "288"
+          ]
+        ]
+      ],
+      "ms": 4208,
+      "pass": false
+    },
+    {
+      "kind": "photo",
+      "i": 4,
+      "holdout": true,
+      "flagged": false,
+      "count": true,
+      "stem": true,
+      "choices": false,
+      "key": true,
+      "structure": true,
+      "actual": [
+        [
+          1,
+          [
+            "113",
+            "110",
+            "11",
+            "112"
+          ]
+        ]
+      ],
+      "ms": 2514,
+      "pass": false
+    },
+    {
+      "kind": "photo",
+      "i": 43,
+      "holdout": false,
+      "flagged": true,
+      "count": true,
+      "stem": true,
+      "choices": false,
+      "key": true,
+      "structure": true,
+      "actual": [
+        [
+          0,
+          [
+            "188",
+            "169",
+            "190",
+            "191"
+          ]
+        ]
+      ],
+      "ms": 3721,
+      "pass": false
+    }
+  ]
+}

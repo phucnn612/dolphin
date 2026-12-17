@@ -1,35 +1,15 @@
 import useExamSecurity from '../hooks/useExamSecurity';
 import { securityLevel, allowsMobile, effectiveMode, isMonitoredLevel, normalizeViolations } from '../utils/examSecurity';
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import RichTextRenderer from "@/shared/components/RichTextRenderer";
+import QuestionView from '../components/QuestionView';
 import useDocumentTitle from "@/shared/hooks/useDocumentTitle";
-import {
-  Flag,
-  Clock,
-  Send,
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  Lock,
-  Route,
-  FileText,
-  Users,
-  ListChecks,
-  ZoomIn,
-  ZoomOut,
-  PenLine,
-  LayoutGrid,
-  X,
-  Shield,
-} from "lucide-react";
 
+import { OriginalPaper } from '../components/OriginalPaper';
 import { storageOperation } from '@/shared/utils/runtimeSafety';
 import { validateQuestions } from '../utils/examSafety';
-import { TYPE_LABELS, hasOptionList } from '../utils/questionEditing';
+
 import { getExamInfo, startAttempt, saveAnswers, submitAttempt } from '../services/examApi';
 import { readExamProgress, removeExamProgress } from '../utils/examProgress';
 import { normalizeFlow, pageOf, pageStart, pageEnd, describeFlow } from '../utils/examFlow';
@@ -45,72 +25,6 @@ function isAnswered(answer, type) {
 }
 
 /** Typed answer of a short-answer question: the value plus a unit picked from the question's list. */
-function ShortAnswerInput({ id, question, answer, fontSize, onChange }) {
-  const value = typeof answer?.value === 'string' ? answer.value : '';
-  const unit = Number.isInteger(answer?.unit) ? answer.unit : null;
-  const numeric = question.answerKind === 'number';
-  const units = question.units || [];
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={id} className="text-sm font-bold text-gray-700">Đáp án:</label>
-        <input
-          id={id}
-          value={value}
-          onChange={(e) => onChange({ value: e.target.value })}
-          inputMode={numeric ? 'decimal' : undefined}
-          autoComplete="off"
-          maxLength={500}
-          placeholder={numeric ? 'VD: 12,5' : 'Nhập đáp án…'}
-          className="flex-1 min-w-[10rem] max-w-md px-4 py-2.5 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-cyan-400 focus:border-transparent exam-text bg-gray-50 transition-shadow"
-          style={{ fontSize: `${fontSize}px` }}
-        />
-        {units.length > 0 && (
-          <select
-            value={unit ?? ''}
-            onChange={(e) => onChange({ unit: e.target.value === '' ? null : Number(e.target.value) })}
-            aria-label="Đơn vị"
-            className="w-32 px-3 py-2.5 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-cyan-400 bg-white text-sm"
-          >
-            <option value="">Đơn vị…</option>
-            {units.map((u, ui) => <option key={ui} value={ui}>{u}</option>)}
-          </select>
-        )}
-      </div>
-      {units.length > 0 && value.trim() && unit === null && (
-        <p className="mt-2 text-xs font-semibold text-amber-600" role="status">Bạn chưa chọn đơn vị – câu trả lời sẽ bị tính sai nếu thiếu đơn vị.</p>
-      )}
-    </div>
-  );
-}
-
-/** Dropdown question: each row's label with a select over the shared choices. */
-function DropdownRows({ qi, question, answer, fontSize, mathDict, onChange }) {
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-3 items-center max-w-2xl">
-      {question.options.map((row, ri) => {
-        const picked = Array.isArray(answer) && Number.isInteger(answer[ri]) ? answer[ri] : null;
-        return (
-          <div key={ri} className="contents">
-            <label htmlFor={`q${qi}-row${ri}`} className="exam-text text-gray-800 min-w-0" style={{ fontSize: `${fontSize}px` }}>
-              <RichTextRenderer content={row} mathDict={mathDict} />
-            </label>
-            <select
-              id={`q${qi}-row${ri}`}
-              value={picked ?? ''}
-              onChange={(e) => onChange(ri, e.target.value === '' ? null : Number(e.target.value))}
-              className={`w-36 sm:w-44 px-3 py-2.5 border rounded-xl outline-none focus:ring-2 focus:ring-indigo-400 bg-white text-sm transition-colors ${picked === null ? 'border-gray-200 text-gray-400' : 'border-indigo-300 text-gray-900 font-semibold'}`}
-            >
-              <option value="">Chọn…</option>
-              {question.choices.map((c, ci) => <option key={ci} value={ci}>{c}</option>)}
-            </select>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 /** Toggle index in a multiple-choice answer array */
 function toggleMultiple(prev, idx) {
   idx = Number(idx);
@@ -119,17 +33,6 @@ function toggleMultiple(prev, idx) {
   if (pos >= 0) arr.splice(pos, 1);
   else arr.push(idx);
   return arr;
-}
-
-/** Helper to determine if all options are short for grid rendering */
-function isShortOptions(options) {
-  if (!options || options.length === 0) return false;
-  return options.every(opt => {
-    if (!opt) return true;
-    if (opt.includes('[IMG:') || opt.includes('<img')) return false;
-    const cleanText = opt.replace(/<[^>]+>/g, '').replace(/\$/g, '');
-    return cleanText.trim().length < 35;
-  });
 }
 
 export default function TakeExam() {
@@ -165,6 +68,7 @@ export default function TakeExam() {
   const [leaving, setLeaving] = useState(false);
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
   const [showConfirmExit, setShowConfirmExit] = useState(false);
+  const [paperPage, setPaperPage] = useState(1);
   const [page, setPage] = useState(0);         // current page (examFlow)
   const [maxPage, setMaxPage] = useState(0);    // furthest page reached – locks earlier pages when going back is off
   const [showConfirmNext, setShowConfirmNext] = useState(false);
@@ -223,10 +127,10 @@ export default function TakeExam() {
     if (!monitored) return;
     const warningTitle = "⚠️ DỪNG LẠI!";
     const warningTitleStyle = "color: #ff0000; font-size: 40px; font-weight: 800; font-family: sans-serif; text-shadow: 2px 2px 0px #000; padding: 10px;";
-    
+
     const warningDesc = "Đây là tính năng dành cho nhà phát triển (Developer Tools).\n\nNếu ai đó yêu cầu bạn sao chép và dán bất kỳ đoạn mã (code) nào vào đây để \"HACK ĐÁP ÁN\" hoặc \"XEM ĐÁP ÁN TRƯỚC\", ĐỪNG LÀM THEO! Đó là một trò lừa đảo.\n\nViệc dán code lạ vào Console có thể dẫn đến:\n1. Bị phát hiện gian lận và HỦY BỎ BÀI THI ngay lập tức.\n2. Bị đánh cắp thông tin đăng nhập tài khoản.\n3. Gửi các yêu cầu phá hoại lên hệ thống dưới danh nghĩa của bạn.\n\nHãy tập trung làm bài bằng chính năng lực của mình để đạt kết quả tốt nhất!";
     const warningDescStyle = "color: #1e293b; font-size: 14px; font-weight: 600; font-family: sans-serif; line-height: 1.6; padding: 5px;";
-    
+
     const alertStyle = "color: #b91c1c; font-size: 16px; font-weight: 800; font-family: sans-serif; text-transform: uppercase;";
 
     console.log(`%c${warningTitle}`, warningTitleStyle);
@@ -238,6 +142,7 @@ export default function TakeExam() {
   useEffect(() => {
     let active = true;
     const fetchExam = async () => {
+      setPaperPage(1);
       setLoading(true); setLoadError(''); setExam(null);
       setSavedProgress(null); setProgressError('');
       setLegacyBackup(null);
@@ -251,7 +156,7 @@ export default function TakeExam() {
         setSubmissionCount(data.submissionCount);
         setAutoSubmitted(data.autoSubmitted || null);
         setSavedProgress(session);
-        setExam({ ...data, questions: session?.exam.questions || [] });
+        setExam({ ...data, originalPaper: session?.exam.originalPaper, questions: session?.exam.questions || [] });
         setTimeLeft(Number(data.duration) * 60);
         if (session?.studentName) setStudentManualName(session.studentName);
         // Sanitize any legacy local snapshot, retaining answers for recovery.
@@ -326,7 +231,6 @@ export default function TakeExam() {
     }
   }, []);
 
-
   // The absolute deadline avoids per-second serialization of the entire exam.
   useEffect(() => {
     if (!hasStarted || !exam || isSubmittingRef.current) return;
@@ -388,7 +292,6 @@ export default function TakeExam() {
   };
 
   const handleEssayChange = (qi, text) => {
-    // eslint-disable-next-line react-hooks/purity
     if (isSubmittingRef.current || submissionAttempted || timeLeft <= 0 || Date.now() + serverOffsetRef.current >= deadline || (monitored && (isInterrupted || security.blocked()))) return;
     setUserAnswers((p) => ({ ...p, [qi]: text }));
   };
@@ -398,11 +301,24 @@ export default function TakeExam() {
     setUserAnswers((p) => ({ ...p, [qi]: { value: '', unit: null, ...(p[qi] && typeof p[qi] === 'object' ? p[qi] : {}), ...patch } }));
   };
 
+  // Stable wrappers around the latest answer handlers, so the memoised QuestionViews skip the
+  // per-second timer re-render (the handlers themselves read timeLeft/deadline each render).
+  const answerHandlersRef = useRef(null);
+  useLayoutEffect(() => {
+    answerHandlersRef.current = { handleSelectAnswer, handleEssayChange, handleShortAnswerChange };
+  });
+  const answerHandlers = useMemo(() => ({
+    handleSelectAnswer: (...args) => answerHandlersRef.current.handleSelectAnswer(...args),
+    handleEssayChange: (...args) => answerHandlersRef.current.handleEssayChange(...args),
+    handleShortAnswerChange: (...args) => answerHandlersRef.current.handleShortAnswerChange(...args),
+  }), []);
+
   const toggleFlag = (i) => setFlaggedQuestions((p) => {
     const n = new Set(p); n.has(i) ? n.delete(i) : n.add(i); return n;
   });
 
   // ── Exam flow: all questions / one by one / groups of n, with or without going back ──
+  const paper = exam?.originalPaper;
   const totalQuestions = exam?.questions?.length || 0;
   const flow = useMemo(() => normalizeFlow(exam, totalQuestions), [exam, totalQuestions]);
   const paged = flow.mode !== 'all';
@@ -433,6 +349,7 @@ export default function TakeExam() {
   const confirmNext = () => { setShowConfirmNext(false); showPage(page + 1); };
   const goToQuestion = (idx) => {
     if (!canJumpTo(idx)) return;
+    if (paper) setPaperPage(paper.starts[idx]);
     const target = pageOf(idx, flow);
     if (paged && target !== page) {
       showPage(target);
@@ -499,9 +416,9 @@ export default function TakeExam() {
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       alert(`Nộp bài thành công!\nĐiểm: ${result.score}/10 (${result.correctCount}/${result.gradable} câu đúng)${result.expired ? '\nBài hết giờ: chấm câu trả lời đã lưu trên máy chủ.' : ''}`);
       navigate("/student");
-    } catch (e) { 
+    } catch (e) {
       isSubmittingRef.current = false;
-      console.error(e); 
+      console.error(e);
       alert('Chưa xác nhận được bài đã lưu. Giữ trang này mở và bấm nộp lại; hệ thống sẽ dùng cùng mã bài làm để tránh nộp trùng.');
     } finally { setSubmitting(false); }
 
@@ -527,10 +444,10 @@ export default function TakeExam() {
 
   if (loading) return (
     <div className="min-h-screen bg-[#f4f5f7] flex items-center justify-center select-none">
-      <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      <p role="status">Đang tải…</p>
     </div>
   );
-  if (!exam) return <div className="p-8 text-center"><p role="alert">{loadError || 'Không tải được đề thi.'}</p><button onClick={() => window.location.reload()} className="mt-4 px-4 py-2 rounded-xl bg-blue-600 text-white">Thử lại</button></div>;
+  if (!exam) return <div className="p-8 text-center"><p role="alert">{loadError || 'Không tải được đề thi.'}</p><button onClick={() => window.location.reload()} className="mt-4 px-4 py-2 rounded bg-blue-600 text-white">Thử lại</button></div>;
 
   const isRestricted = exam.accessType === 'restricted';
   const isAllowed = true; // The backend checks the actual roster before creating a new attempt.
@@ -539,10 +456,9 @@ export default function TakeExam() {
   if (!hasStarted) {
     return (
       <div className="min-h-screen bg-[#f4f5f7] flex items-center justify-center p-4 select-none">
-        <div className="bg-white rounded-2xl shadow-md border border-gray-200 max-w-md w-full overflow-hidden">
+        <div className="bg-white rounded border border-gray-200 max-w-md w-full overflow-hidden">
           <div className="bg-blue-600 px-6 py-5">
             <div className="flex items-center gap-3">
-              <img src="/dolphin-logo.png" alt="Dolphin Logo" className="w-10 h-10 object-contain rounded-xl" />
               <div>
                 <h1 className="text-lg font-bold text-white leading-tight">{exam.title}</h1>
                 <p className="text-xs text-blue-200 font-mono mt-0.5">
@@ -553,15 +469,14 @@ export default function TakeExam() {
           </div>
           <div className="px-6 py-5 space-y-3">
             {[
-              { icon: Clock, label: "Thời gian làm bài", value: `${exam.duration} phút` },
-              { icon: FileText, label: "Số lượng câu hỏi", value: `${exam.questionCount} câu` },
-              { icon: ListChecks, label: "Hình thức", value: "Trắc nghiệm" },
-              { icon: Route, label: "Cách làm bài", value: describeFlow(normalizeFlow(exam, exam.questionCount)) },
-              { icon: Users, label: "Giáo viên", value: exam.teacherName },
+              { label: "Thời gian làm bài", value: `${exam.duration} phút` },
+              { label: "Số lượng câu hỏi", value: `${exam.questionCount} câu` },
+              { label: "Hình thức", value: "Trắc nghiệm" },
+              { label: "Cách làm bài", value: describeFlow(normalizeFlow(exam, exam.questionCount)) },
+              { label: "Giáo viên", value: exam.teacherName },
             ].map((item, i) => (
               <div key={i} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
                 <div className="flex items-center gap-2.5 text-gray-500">
-                  <item.icon className="w-4 h-4" />
                   <span className="text-sm">{item.label}</span>
                 </div>
                 <span className="text-sm font-semibold text-gray-900">{item.value}</span>
@@ -570,14 +485,14 @@ export default function TakeExam() {
             {/* Exam attempt status */}
             <div className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
               <div className="flex items-center gap-2.5 text-gray-500">
-                <Clock className="w-4 h-4" />
+
                 <span className="text-sm">Lượt làm bài</span>
               </div>
               <span className="text-sm font-semibold text-gray-900">
                 Bạn đã làm bài {submissionCount}/{exam.attemptLimit === 0 ? "Không giới hạn" : exam.attemptLimit} lần
               </span>
             </div>
-            {level !== 'off' && <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2">
+            {level !== 'off' && <div className="bg-amber-50 border border-amber-200 rounded p-3 space-y-2">
               <p className="text-sm font-bold">{{ strict: 'Cấp 2 — Bảo mật cao nhất', mobile: 'Cấp 2 — Cho phép điện thoại', normal: 'Cấp 1 — Toàn màn hình bình thường' }[mode]}</p>
               {screenVerificationRequired && <p className="text-xs">Chỉ dùng một màn hình. Cần cấp quyền kiểm tra màn hình trước khi vào thi.</p>}
               <p className="text-xs">{level === 'normal'
@@ -586,7 +501,7 @@ export default function TakeExam() {
                   ? 'Rời tab/cửa sổ, thoát toàn màn hình hoặc kết nối thêm màn hình phụ sẽ khóa bài và ghi nhận vi phạm. Đồng hồ vẫn tiếp tục chạy.'
                   : `Rời khỏi trang bài thi (chuyển ứng dụng, chuyển tab, về màn hình chính, khóa màn hình)${profile.fullscreen ? ' hoặc thoát toàn màn hình' : ''} sẽ khóa bài và ghi nhận vi phạm kèm thời gian rời. Màn hình được giữ sáng trong lúc thi. Đồng hồ vẫn tiếp tục chạy.`}</p>
               {screenVerificationRequired && <>
-              <button type="button" onClick={security.prepare} disabled={security.checking} className="px-3 py-2 rounded-lg bg-white border border-amber-300 text-sm font-semibold">{security.checking ? 'Đang kiểm tra…' : 'Kiểm tra màn hình'}</button>
+              <button type="button" onClick={security.prepare} disabled={security.checking} className="px-3 py-2 rounded bg-white border border-amber-300 text-sm font-semibold">{security.checking ? 'Đang kiểm tra…' : 'Kiểm tra màn hình'}</button>
               {security.screenState === 'single' && <p className="text-xs text-emerald-700" role="status">Đã xác minh một màn hình.</p>}
               {security.screenState === 'multiple' && <p className="text-xs text-red-700" role="alert">Phát hiện màn hình phụ. Hãy ngắt kết nối và kiểm tra lại.</p>}
               {security.error && <p className="text-xs text-red-700" role="alert">{security.error}</p>}
@@ -595,18 +510,18 @@ export default function TakeExam() {
             </div>}
           </div>
           <div className="px-6 pb-6">
-            {savedProgress && <div role="status" className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+            {savedProgress && <div role="status" className="mb-4 rounded border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
               <p className="font-bold">Bạn có bài thi đang làm chưa xong</p>
               <p>Câu trả lời, thứ tự câu hỏi và vị trí đang làm sẽ được khôi phục. Thời gian tiếp tục tính từ lúc bắt đầu, không được đặt lại.</p>
             </div>}
             {securityMessage && <p role="alert" className="mb-4 text-sm text-red-700">{securityMessage}</p>}
-            {autoSubmitted && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+            {autoSubmitted && <div role="status" className="mb-4 rounded border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
               <p className="font-bold">Lượt thi trước đã hết giờ và được tự động nộp</p>
               <p>Bài được chấm theo các câu trả lời đã lưu trên máy chủ. Điểm: {autoSubmitted.score}/10 ({autoSubmitted.correctCount}/{autoSubmitted.gradable} câu đúng).</p>
             </div>}
             {storageWarning && <p role="status" className="mb-4 text-sm text-amber-800">{storageWarning}</p>}
             {progressError && <p role="alert" className="mb-4 text-sm text-red-700">{progressError}</p>}
-            {legacyBackup && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            {legacyBackup && <div className="mb-4 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <p>Bài làm chưa xong từ phiên bản cũ được giữ riêng. Tải bản sao câu trả lời để gửi giáo viên trước khi bắt đầu lượt mới.</p>
               <button type="button" className="mt-2 font-bold underline" onClick={() => {
                 const url = URL.createObjectURL(new Blob([JSON.stringify(legacyBackup, null, 2)], { type: 'application/json' }));
@@ -615,9 +530,9 @@ export default function TakeExam() {
               }}>Tải bản sao câu trả lời</button>
             </div>}
             {isRestricted && (
-              <div className={`p-4 rounded-xl border ${isAllowed ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'} mb-4`}>
+              <div className={`p-4 rounded border ${isAllowed ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-red-50 border-red-200 text-red-800'} mb-4`}>
                 <p className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 mb-1">
-                  <Shield className="w-4 h-4 shrink-0" /> Chế độ truy cập: Hạn chế
+                   Chế độ truy cập: Hạn chế
                 </p>
                 {isAllowed ? (
                   <p className="text-[11px] font-medium">Quyền tham gia được kiểm tra trên máy chủ khi vào thi. Hãy nhập đúng họ tên của bạn.</p>
@@ -630,37 +545,37 @@ export default function TakeExam() {
             )}
             <div className="mb-4">
               <label className="block text-xs font-black text-gray-400 uppercase tracking-wider mb-2">Họ và tên của bạn</label>
-              <input 
-                type="text" 
-                value={studentManualName} 
+              <input
+                type="text"
+                value={studentManualName}
                 onChange={(e) => setStudentManualName(e.target.value)}
                 placeholder="Nhập họ và tên..."
-                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-bold text-gray-900"
+                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 font-bold text-gray-900"
               />
             </div>
             {exam.hasPassword && (
               <div className="mb-4">
                 <label className="block text-xs font-black text-gray-400 uppercase tracking-wider mb-2">Mật khẩu đề thi</label>
-                <input 
-                  type="password" 
-                  value={inputPassword} 
+                <input
+                  type="password"
+                  value={inputPassword}
                   onChange={(e) => setInputPassword(e.target.value)}
                   placeholder="Nhập mật khẩu do giáo viên cung cấp..."
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-blue-500 font-bold text-gray-900"
+                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 font-bold text-gray-900"
                 />
               </div>
             )}
             {limitReached && (
               <div className="mb-3 text-sm text-red-600 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4" />
+
                 Bạn đã đạt giới hạn số lần thực hiện lại cho đề thi này.
               </div>
             )}
             <button
-              onClick={async () => { 
+              onClick={async () => {
                 if (startInFlightRef.current || limitReached || progressError) return;
                 if (!studentManualName.trim()) return alert("Vui lòng nhập họ tên trước khi bắt đầu!");
-                
+
                 if (isRestricted && !isAllowed) {
                   return alert("Bạn không có quyền tham gia đề thi này. Vui lòng nhập đúng họ tên hoặc liên hệ giáo viên!");
                 }
@@ -706,9 +621,9 @@ export default function TakeExam() {
                 finally { startInFlightRef.current = false; setStarting(false); }
               }}
               disabled={starting || !!progressError || limitReached || (isRestricted && !isAllowed) || (screenVerificationRequired && security.screenState !== 'single')}
-              className={`w-full py-3.5 ${limitReached || (isRestricted && !isAllowed) || (screenVerificationRequired && security.screenState !== 'single') ? "bg-gray-400 cursor-not-allowed" : "bg-orange-500 hover:bg-orange-600 active:bg-orange-700"} text-white font-bold rounded-xl transition-colors flex items-center justify-center gap-2 shadow-md`}
+              className={`w-full py-3.5 ${limitReached || (isRestricted && !isAllowed) || (screenVerificationRequired && security.screenState !== 'single') ? "bg-gray-400 cursor-not-allowed" : "bg-orange-500 hover:bg-orange-600 active:bg-orange-700"} text-white font-bold rounded  flex items-center justify-center gap-2 `}
             >
-              {starting ? 'Đang mở bài thi…' : progressError ? 'Không đọc được bản lưu' : limitReached ? "Đã hết lượt làm bài" : isRestricted && !isAllowed ? "Bị hạn chế truy cập" : (screenVerificationRequired && security.screenState !== 'single') ? security.screenState === 'multiple' ? 'Tắt màn hình phụ để thi' : 'Kiểm tra màn hình trước' : savedProgress ? "Tiếp tục làm bài" : "Bắt đầu thi"} <ArrowRight className="w-5 h-5" />
+              {starting ? 'Đang mở bài thi…' : progressError ? 'Không đọc được bản lưu' : limitReached ? "Đã hết lượt làm bài" : isRestricted && !isAllowed ? "Bị hạn chế truy cập" : (screenVerificationRequired && security.screenState !== 'single') ? security.screenState === 'multiple' ? 'Tắt màn hình phụ để thi' : 'Kiểm tra màn hình trước' : savedProgress ? "Tiếp tục làm bài" : "Bắt đầu thi"}
             </button>
           </div>
         </div>
@@ -726,16 +641,14 @@ export default function TakeExam() {
 
       {/* Interruption Modal (Force Fullscreen) */}
       {isInterrupted && monitored && (
-        <div className="fixed inset-0 z-[9999] bg-gray-900/95 backdrop-blur-md flex items-center justify-center p-6">
-          <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-2xl animate-in zoom-in duration-300">
-            <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
-              <AlertTriangle className="w-10 h-10 text-red-600" />
-            </div>
+        <div className="fixed inset-0 z-[9999] bg-gray-900/95 flex items-center justify-center p-6">
+          <div className="bg-white rounded p-8 max-w-md w-full text-center zoom-in">
+
             <h2 className="text-2xl font-black text-gray-900 mb-2">CẢNH BÁO VI PHẠM!</h2>
             <p className="text-gray-500 font-medium mb-8">
               {securityMessage} Vi phạm sẽ được gửi kèm bài nộp cho giáo viên. Đồng hồ vẫn tiếp tục chạy.
             </p>
-            <div className="p-4 bg-gray-50 rounded-2xl mb-8 flex items-center justify-between">
+            <div className="p-4 bg-gray-50 rounded mb-8 flex items-center justify-between">
               <span className="text-sm font-bold text-gray-400 uppercase">Số lần vi phạm</span>
               <span className="text-2xl font-black text-red-600">{cheatCount}</span>
             </div>
@@ -743,7 +656,7 @@ export default function TakeExam() {
             {security.error && <p role="alert" className="text-red-600 mb-3">{security.error}</p>}
             <button
               onClick={handleResume}
-              className="w-full py-4 bg-blue-600 text-white rounded-2xl font-black text-lg hover:bg-blue-700 transition-all shadow-xl shadow-blue-200"
+              className="w-full py-4 bg-blue-600 text-white rounded font-black text-lg hover:bg-blue-700"
             >
               TIẾP TỤC LÀM BÀI
             </button>
@@ -754,196 +667,89 @@ export default function TakeExam() {
       )}
 
       {/* ── STICKY HEADER ── */}
-      <header className="shrink-0 bg-white border-b border-gray-200 shadow-sm z-50 pt-[env(safe-area-inset-top)]">
-        <div className="flex items-center justify-between px-2 sm:px-4 py-2 gap-2 sm:gap-3">
+      <header className="shrink-0 bg-white border-b border-gray-200 z-50 pt-[env(safe-area-inset-top)]">
+        <div className="flex flex-wrap items-center justify-between px-2 sm:px-4 py-2 gap-2 sm:gap-3">
           {/* Left: back */}
           <button
             onClick={() => setShowConfirmExit(true)}
-            className="flex items-center gap-1.5 text-gray-500 hover:text-gray-900 text-sm font-medium transition-colors shrink-0"
+            className="flex items-center gap-1.5 text-gray-500 hover:text-gray-900 text-sm font-medium shrink-0"
           >
-            <ArrowLeft className="w-4 h-4" /> <span className="hidden sm:inline">Quay lại</span>
+             <span>Quay lại</span>
           </button>
 
+          <button type="button" className="lg:hidden text-action" onClick={() => setIsGridOpen(true)}>
+            Danh sách câu
+          </button>
           {/* Center: student name */}
           <p className="hidden md:block text-sm font-semibold text-gray-800 truncate">
             Thí sinh: <span className="text-blue-700">{studentManualName}</span>
           </p>
 
           {/* Right: timer + zoom + submit */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
             {cheatCount > 0 && (
               <span className="px-2 py-1 bg-red-50 border border-red-200 rounded text-[11px] font-bold text-red-600 flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3" /> {cheatCount}
+                Vi phạm {cheatCount}
               </span>
             )}
             {/* Timer */}
-            <div className={`flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg border font-mono font-bold text-xs sm:text-sm ${
-              isTimeLow ? "bg-red-50 border-red-200 text-red-600 animate-pulse" : "bg-gray-50 border-gray-200 text-gray-700"
+            <div className={`flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded border font-mono font-bold text-xs sm:text-sm ${
+              isTimeLow ? "bg-red-50 border-red-200 text-red-600 " : "bg-gray-50 border-gray-200 text-gray-700"
             }`}>
-              <Clock className="w-4 h-4" />
+
               {formatTime(timeLeft)}
             </div>
             {/* Zoom */}
             <div className="hidden sm:flex items-center gap-1">
-              <button onClick={() => setFontSize((p) => Math.min(p + 1, 20))} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors" title="Phóng to">
-                <ZoomIn className="w-4 h-4" />
+              <button onClick={() => setFontSize((p) => Math.min(p + 1, 20))} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded text-action" title="Phóng to">
+                Phóng to
               </button>
-              <button onClick={() => setFontSize((p) => Math.max(p - 1, 12))} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors" title="Thu nhỏ">
-                <ZoomOut className="w-4 h-4" />
+              <button onClick={() => setFontSize((p) => Math.max(p - 1, 12))} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded text-action" title="Thu nhỏ">
+                Thu nhỏ
               </button>
             </div>
             {/* Nộp bài */}
             <button
               onClick={handleSubmitExam}
-              className="flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm rounded-lg transition-colors shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm rounded"
             >
-              <Send className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> <span className="hidden sm:inline">Nộp bài</span>
+               <span>Nộp bài</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* ── BODY: 2-column ── */}
-      <div className="flex-1 flex overflow-hidden">
-
-        {/* LEFT: Scrollable questions */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto bg-gray-100/50">
-          <div className="exam-paper max-w-4xl mx-auto min-h-full bg-white shadow-2xl border-x border-gray-200 py-10">
+      <div className={paper ? 'original-layout' : 'flex-1 flex overflow-hidden'}>
+        {paper && <OriginalPaper paper={paper} page={paperPage} onPage={n => {
+          setPaperPage(n);
+          const first = paper.starts.indexOf(n);
+          if (first >= 0) scrollToQuestion(first);
+        }}/>}
+        <div ref={scrollRef} className={paper ? 'original-sheet' : 'flex-1 overflow-y-auto bg-gray-100/50'}>
+          {paper && <h2 className="text-sm font-bold px-4 pt-3">Phiếu trả lời</h2>}
+          <div className={paper ? '' : 'exam-paper max-w-4xl mx-auto min-h-full bg-white  border-x border-gray-200 py-10'}>
             {exam.questions.map((question, qi) => {
               if (qi < visibleStart || qi >= visibleEnd) return null; // other pages are not mounted
-              const qType = question.type || 'single';
-              const typeInfo = TYPE_LABELS[qType] || TYPE_LABELS.single;
-              const currentAnswer = userAnswers[qi];
-
               return (
                 <div
                   key={qi}
                   id={`q-${qi + 1}`}
                   ref={(el) => (questionRefs.current[qi] = el)}
-                  className="rounded-none border-b border-gray-100 scroll-mt-20 px-10 py-10 last:border-0"
+                  className={paper ? 'border-b p-3' : 'rounded-none border-b border-gray-100 scroll-mt-20 px-10 py-10 last:border-0'}
                 >
-                  {/* Question label + type badge */}
-                  <div className="mb-3">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-[13px] font-bold text-gray-900">Câu&nbsp;{qi + 1}</p>
-                      <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${typeInfo.color}`}>
-                        {typeInfo.label}
-                      </span>
-                    </div>
-                    <div className="exam-text text-[13px] font-medium mb-3" style={{ fontSize: `${fontSize}px` }}>
-                      <RichTextRenderer content={question.content} mathDict={exam?.mathDictionary} />
-                    </div>
-                    {qType === 'essay' ? (
-                      <p className="text-[11px] text-gray-400 mb-2 flex items-center gap-1">
-                        <PenLine className="w-3 h-3" /> Viết câu trả lời của bạn vào ô bên dưới
-                      </p>
-                    ) : qType === 'short_answer' ? (
-                      <p className="text-[11px] text-gray-400 mb-2 flex items-center gap-1">
-                        <PenLine className="w-3 h-3" /> {question.answerKind === 'number' ? 'Nhập đáp án là một số (dùng dấu phẩy hoặc dấu chấm cho phần thập phân)' : 'Nhập đáp án ngắn gọn'}{question.units?.length ? ' và chọn đơn vị' : ''}
-                      </p>
-                    ) : qType === 'dropdown' ? (
-                      <p className="text-[11px] text-gray-400 mb-3">Chọn đáp án cho từng dòng trong danh sách bên cạnh</p>
-                    ) : qType === 'multiple' ? (
-                      <p className="text-[11px] text-gray-400 text-center mb-3">Chọn tất cả đáp án đúng (có thể chọn nhiều)</p>
-                    ) : (
-                      <p className="text-[11px] text-gray-400 text-center mb-3">Chọn một đáp án đúng</p>
-                    )}
-                  </div>
-
-                  {/* ── ESSAY ── */}
-                  {qType === 'essay' && (
-                    <textarea
-                      value={typeof currentAnswer === 'string' ? currentAnswer : ''}
-                      onChange={(e) => handleEssayChange(qi, e.target.value)}
-                      rows={5}
-                      placeholder="Nhập câu trả lời của bạn..."
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none resize-y focus:ring-2 focus:ring-emerald-400 focus:border-transparent exam-text bg-gray-50 transition-shadow"
-                      style={{ fontSize: `${fontSize}px` }}
-                    />
-                  )}
-
-                  {/* ── SHORT ANSWER: value + optional unit ── */}
-                  {qType === 'short_answer' && (
-                    <ShortAnswerInput id={`answer-${qi}`} question={question} answer={currentAnswer} fontSize={fontSize} onChange={(patch) => handleShortAnswerChange(qi, patch)} />
-                  )}
-
-                  {qType === 'dropdown' && (
-                    <DropdownRows qi={qi} question={question} answer={currentAnswer} fontSize={fontSize} mathDict={exam?.mathDictionary} onChange={(ri, ci) => handleSelectAnswer(qi, ri, 'dropdown', ci)} />
-                  )}
-
-                  {/* ── SINGLE / TRUE-FALSE / MULTIPLE / MULTI-TRUE-FALSE ── */}
-                  {hasOptionList(qType) && (
-                    <div className={`grid gap-3 ${isShortOptions(question.options) ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"}`}>
-                      {question.options.map((opt, oi) => {
-                        if (opt === undefined) return null;
-                        const isMulti = qType === 'multiple';
-                        const isMultiTF = qType === 'multi_true_false';
-                        
-                        let selected;
-                        if (isMulti) selected = Array.isArray(currentAnswer) && currentAnswer.map(Number).includes(oi);
-                        else if (isMultiTF) selected = Array.isArray(currentAnswer) && currentAnswer[oi] !== null && currentAnswer[oi] !== undefined;
-                        else selected = currentAnswer === oi;
-
-                        return (
-                          <div
-                            key={oi}
-                            onClick={() => !isMultiTF && handleSelectAnswer(qi, oi, qType)}
-                            className={`flex items-center gap-3 px-3 py-2 rounded-lg border transition-all ${!isMultiTF ? 'cursor-pointer' : ''} ${
-                              selected
-                                ? isMulti
-                                  ? "border-purple-500 bg-purple-50/60"
-                                  : isMultiTF
-                                    ? "border-orange-200 bg-orange-50/30"
-                                    : "border-blue-500 bg-blue-50/60"
-                                : "border-gray-200 hover:border-gray-300 hover:bg-gray-50"
-                            }`}
-                          >
-                            {/* Indicator: square for multiple, circle for single/tf, True/False toggle for multi_true_false */}
-                            {isMultiTF ? (
-                                <div className="shrink-0 flex items-center gap-2 bg-white px-2 py-1 rounded border border-orange-200 shadow-sm">
-                                    <label className="flex items-center gap-1 cursor-pointer">
-                                        <input type="radio" checked={Array.isArray(currentAnswer) && currentAnswer[oi] === true} onChange={() => handleSelectAnswer(qi, oi, qType, true)} className="w-3.5 h-3.5 accent-orange-600" />
-                                        <span className="text-[10px] font-bold text-gray-700">Đ</span>
-                                    </label>
-                                    <label className="flex items-center gap-1 cursor-pointer">
-                                        <input type="radio" checked={Array.isArray(currentAnswer) && currentAnswer[oi] === false} onChange={() => handleSelectAnswer(qi, oi, qType, false)} className="w-3.5 h-3.5 accent-orange-600" />
-                                        <span className="text-[10px] font-bold text-gray-700">S</span>
-                                    </label>
-                                </div>
-                            ) : isMulti ? (
-                              <span className={`option-badge shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold border-2 transition-colors ${
-                                selected ? "border-purple-500 bg-purple-600 text-white" : "border-gray-300 text-gray-500 bg-white"
-                              }`}>
-                                {selected ? '✓' : String.fromCharCode(65 + oi)}
-                              </span>
-                            ) : (
-                              <span className={`option-badge shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-colors ${
-                                selected ? "border-blue-500 bg-blue-600 text-white" : "border-gray-300 text-gray-500 bg-white"
-                              }`}>
-                                {String.fromCharCode(65 + oi)}
-                              </span>
-                            )}
-                            <div className="exam-text text-[13px] font-medium flex-1" style={{ fontSize: `${fontSize}px` }}>
-                                {isMultiTF && <span className="font-bold mr-1">Ý {oi + 1}.</span>}
-                                <RichTextRenderer content={opt} mathDict={exam?.mathDictionary} />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
+                  <QuestionView {...{question,qi,exam,paper,setPaperPage,fontSize}} answer={userAnswers[qi]} {...answerHandlers}/>
                   {/* Flag button */}
                   <div className="mt-3 flex items-center gap-2">
                     <button
                       onClick={() => toggleFlag(qi)}
-                      className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-md transition-colors ${
+                      className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded  ${
                         flaggedQuestions.has(qi)
                           ? "bg-orange-100 text-orange-600"
                           : "text-gray-400 hover:text-orange-500 hover:bg-orange-50"
                       }`}
                     >
-                      <Flag className="w-3.5 h-3.5" fill={flaggedQuestions.has(qi) ? "currentColor" : "none"} />
+
                       {flaggedQuestions.has(qi) ? "Bỏ cờ" : "Đặt cờ"}
                     </button>
                   </div>
@@ -954,16 +760,16 @@ export default function TakeExam() {
             {paged && (
               <nav className="exam-pager" aria-label="Chuyển trang câu hỏi">
                 <button type="button" onClick={goPrev} disabled={!flow.allowBack || page === 0} className="pager-btn" title={flow.allowBack ? 'Trang trước (←)' : 'Không thể quay lại câu trước'}>
-                  {flow.allowBack ? <ChevronLeft className="w-4 h-4" /> : <Lock className="w-4 h-4" />} <span>Trước</span>
+                   <span>Trước</span>
                 </button>
                 <div className="pager-status" role="status" aria-live="polite">
                   <strong>{flow.mode === 'single' ? `Câu ${page + 1}/${totalQuestions}` : `Trang ${page + 1}/${flow.totalPages}`}</strong>
                   <span>{flow.mode === 'single' ? `Đã trả lời ${answeredCount}/${totalQuestions}` : `Câu ${visibleStart + 1}–${visibleEnd}`}{!flow.allowBack && ' · không quay lại'}</span>
                 </div>
                 {isLastPage ? (
-                  <button type="button" onClick={handleSubmitExam} className="pager-btn pager-primary"><Send className="w-4 h-4" /> <span>Nộp bài</span></button>
+                  <button type="button" onClick={handleSubmitExam} className="pager-btn pager-primary"> <span>Nộp bài</span></button>
                 ) : (
-                  <button type="button" onClick={goNext} className="pager-btn pager-primary" title="Trang sau (→)"><span>Tiếp</span> <ChevronRight className="w-4 h-4" /></button>
+                  <button type="button" onClick={goNext} className="pager-btn pager-primary" title="Trang sau (→)"><span>Tiếp</span> </button>
                 )}
               </nav>
             )}
@@ -987,7 +793,7 @@ export default function TakeExam() {
                     disabled={!canJumpTo(idx)}
                     aria-current={paged && pageOf(idx, flow) === page ? 'true' : undefined}
                     title={!canJumpTo(idx) ? 'Không thể mở câu này (đã khóa quay lại hoặc chưa tới)' : undefined}
-                    className={`relative w-full aspect-square flex items-center justify-center text-xs font-semibold rounded-md border transition-all enabled:hover:scale-105 disabled:opacity-40 disabled:cursor-not-allowed ${paged && pageOf(idx, flow) === page ? 'outline outline-2 outline-offset-1 outline-blue-500 ' : ''}${
+                    className={`relative w-full aspect-square flex items-center justify-center text-xs font-semibold rounded border  enabled:hover:scale-105 disabled:opacity-40 disabled:cursor-not-allowed ${paged && pageOf(idx, flow) === page ? 'outline outline-2 outline-offset-1 outline-blue-500 ' : ''}${
                       answered
                         ? "bg-blue-600 text-white border-blue-700"
                         : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
@@ -995,7 +801,7 @@ export default function TakeExam() {
                   >
                     {String(idx + 1).padStart(2, "0")}
                     {flagged && (
-                      <Flag className="absolute -top-1 -right-1 w-2.5 h-2.5 text-red-500 fill-red-500" />
+                      <sup aria-label="Đã đặt cờ">*</sup>
                     )}
                   </button>
                 );
@@ -1005,16 +811,13 @@ export default function TakeExam() {
             {/* Legend */}
             <div className="mt-5 pt-4 border-t border-gray-100 space-y-2">
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="w-4 h-4 rounded border border-blue-700 bg-blue-600 inline-block" />
                 Đã trả lời ({answeredCount})
               </div>
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="w-4 h-4 rounded border border-gray-300 bg-white inline-block" />
                 Chưa trả lời ({totalQ - answeredCount})
               </div>
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="w-4 h-4 rounded border border-orange-400 ring-2 ring-orange-300 inline-block" />
-                Đánh cờ ({flaggedQuestions.size})
+                * Đánh cờ ({flaggedQuestions.size})
               </div>
             </div>
 
@@ -1024,35 +827,22 @@ export default function TakeExam() {
                 <span>Tiến độ</span>
                 <span>{totalQ > 0 ? Math.round((answeredCount / totalQ) * 100) : 0}%</span>
               </div>
-              <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-blue-600 rounded-full transition-all duration-500"
-                  style={{ width: `${totalQ > 0 ? (answeredCount / totalQ) * 100 : 0}%` }}
-                />
-              </div>
-            </div>
 
+            </div>
 
           </div>
         </aside>
 
-        {/* Mobile Floating Action Button (FAB) */}
-        <button
-          onClick={() => setIsGridOpen(true)}
-          className="lg:hidden fixed bottom-6 left-6 z-40 w-14 h-14 bg-blue-600 text-white rounded-full flex items-center justify-center shadow-2xl hover:bg-blue-700 transition-colors"
-        >
-          <LayoutGrid className="w-6 h-6" />
-        </button>
         {isGridOpen && (
           <div
-            className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs lg:hidden transition-opacity duration-300"
+            className="fixed inset-0 z-50 bg-black/40 lg:hidden"
             onClick={() => setIsGridOpen(false)}
           />
         )}
 
         {/* Mobile Drawer Panel */}
         <div
-          className={`fixed top-0 right-0 bottom-0 z-50 w-[280px] bg-white shadow-2xl border-l border-gray-200 transform transition-transform duration-300 ease-in-out lg:hidden flex flex-col ${
+          className={`fixed top-0 right-0 bottom-0 z-50 w-[280px] bg-white  border-l border-gray-200 transform   ease-in-out lg:hidden flex flex-col ${
             isGridOpen ? "translate-x-0" : "translate-x-full"
           }`}
         >
@@ -1061,9 +851,9 @@ export default function TakeExam() {
             <h3 className="text-sm font-bold text-gray-900">Danh sách câu hỏi</h3>
             <button
               onClick={() => setIsGridOpen(false)}
-              className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
+              className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded text-action"
             >
-              <X className="w-5 h-5" />
+              Đóng
             </button>
           </div>
 
@@ -1082,7 +872,7 @@ export default function TakeExam() {
                     }}
                     disabled={!canJumpTo(idx)}
                     aria-current={paged && pageOf(idx, flow) === page ? 'true' : undefined}
-                    className={`relative w-full aspect-square flex items-center justify-center text-xs font-semibold rounded-md border transition-all enabled:hover:scale-105 disabled:opacity-40 disabled:cursor-not-allowed ${paged && pageOf(idx, flow) === page ? 'outline outline-2 outline-offset-1 outline-blue-500 ' : ''}${
+                    className={`relative w-full aspect-square flex items-center justify-center text-xs font-semibold rounded border  enabled:hover:scale-105 disabled:opacity-40 disabled:cursor-not-allowed ${paged && pageOf(idx, flow) === page ? 'outline outline-2 outline-offset-1 outline-blue-500 ' : ''}${
                       answered
                         ? "bg-blue-600 text-white border-blue-700"
                         : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
@@ -1090,7 +880,7 @@ export default function TakeExam() {
                   >
                     {String(idx + 1).padStart(2, "0")}
                     {flagged && (
-                      <Flag className="absolute -top-1 -right-1 w-2.5 h-2.5 text-red-500 fill-red-500" />
+                      <sup aria-label="Đã đặt cờ">*</sup>
                     )}
                   </button>
                 );
@@ -1100,16 +890,13 @@ export default function TakeExam() {
             {/* Legend */}
             <div className="mt-5 pt-4 border-t border-gray-100 space-y-2">
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="w-4 h-4 rounded border border-blue-700 bg-blue-600 inline-block" />
                 Đã trả lời ({answeredCount})
               </div>
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="w-4 h-4 rounded border border-gray-300 bg-white inline-block" />
                 Chưa trả lời ({totalQ - answeredCount})
               </div>
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                <span className="w-4 h-4 rounded border border-orange-400 ring-2 ring-orange-300 inline-block" />
-                Đánh cờ ({flaggedQuestions.size})
+                * Đánh cờ ({flaggedQuestions.size})
               </div>
             </div>
 
@@ -1119,9 +906,9 @@ export default function TakeExam() {
                 <span>Tiến độ</span>
                 <span>{totalQ > 0 ? Math.round((answeredCount / totalQ) * 100) : 0}%</span>
               </div>
-              <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+              <div className="h-1.5 bg-gray-100 rounded overflow-hidden">
                 <div
-                  className="h-full bg-blue-600 rounded-full transition-all duration-500"
+                  className="h-full bg-blue-600 rounded"
                   style={{ width: `${totalQ > 0 ? (answeredCount / totalQ) * 100 : 0}%` }}
                 />
               </div>
@@ -1133,13 +920,13 @@ export default function TakeExam() {
       {/* Confirm leaving a page when going back is disabled */}
       {showConfirmNext && (
         <div className="fixed inset-0 z-[10000] bg-gray-900/80 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="confirm-next-title">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-xl">
+          <div className="bg-white rounded p-6 max-w-sm w-full text-center">
             <h3 id="confirm-next-title" className="text-xl font-bold text-gray-900 mb-2">Sang {flow.mode === 'single' ? 'câu' : 'trang'} tiếp theo?</h3>
             <p className="text-sm text-gray-500 mb-2">Đề thi này <b>không cho phép quay lại</b>. Sau khi chuyển, bạn không thể xem hay sửa {flow.mode === 'single' ? 'câu' : 'các câu'} vừa làm.</p>
             {unansweredOnPage() > 0 && <p className="text-sm text-red-600 font-semibold mb-2" role="alert">Còn {unansweredOnPage()} câu chưa trả lời ở {flow.mode === 'single' ? 'câu này' : 'trang này'}.</p>}
             <div className="flex gap-3 mt-4">
-              <button onClick={() => setShowConfirmNext(false)} className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-colors">Ở lại</button>
-              <button onClick={confirmNext} autoFocus className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-colors">Tiếp tục</button>
+              <button onClick={() => setShowConfirmNext(false)} className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded">Ở lại</button>
+              <button onClick={confirmNext} autoFocus className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded">Tiếp tục</button>
             </div>
           </div>
         </div>
@@ -1148,12 +935,12 @@ export default function TakeExam() {
       {/* Confirm Submit Modal */}
       {showConfirmSubmit && (
         <div className="fixed inset-0 z-[10000] bg-gray-900/80 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-xl">
+          <div className="bg-white rounded p-6 max-w-sm w-full text-center">
             <h3 className="text-xl font-bold text-gray-900 mb-2">Nộp bài thi?</h3>
             <p className="text-sm text-gray-500 mb-6">Bạn có chắc chắn muốn nộp bài thi ngay bây giờ?</p>
             <div className="flex gap-3">
-              <button onClick={() => setShowConfirmSubmit(false)} className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-colors">Hủy</button>
-              <button onClick={processSubmit} className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition-colors">Nộp bài</button>
+              <button onClick={() => setShowConfirmSubmit(false)} className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded">Hủy</button>
+              <button onClick={processSubmit} className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded">Nộp bài</button>
             </div>
           </div>
         </div>
@@ -1162,11 +949,11 @@ export default function TakeExam() {
       {/* Confirm Exit Modal */}
       {showConfirmExit && (
         <div className="fixed inset-0 z-[10000] bg-gray-900/80 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-xl">
+          <div className="bg-white rounded p-6 max-w-sm w-full text-center">
             <h3 className="text-xl font-bold text-gray-900 mb-2">Thoát bài thi?</h3>
             <p className="text-sm text-gray-500 mb-6">Bài làm được lưu trên trình duyệt này. Bạn có thể mở lại từ mục “Bài thi đang làm chưa xong”. Thời gian vẫn tiếp tục chạy khi thoát.</p>
             <div className="flex gap-3">
-              <button onClick={() => setShowConfirmExit(false)} className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-colors">Hủy</button>
+              <button onClick={() => setShowConfirmExit(false)} className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded">Hủy</button>
               <button disabled={leaving || submitting} onClick={async () => {
                 if (leaving || submitting) return;
                 if (!saveProgressRef.current?.()) {
@@ -1186,7 +973,7 @@ export default function TakeExam() {
                     setShowConfirmExit(false);
                   }
                 } finally { setLeaving(false); }
-              }} className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition-colors">{leaving ? 'Đang lưu…' : 'Lưu và thoát'}</button>
+              }} className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded">{leaving ? 'Đang lưu…' : 'Lưu và thoát'}</button>
             </div>
           </div>
         </div>

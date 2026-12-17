@@ -718,18 +718,3 @@ export function convertAsciiMathToLatex(text) {
 
     return result;
 }
-
-export function containsAsciiMath(text) {
-    if (!text) return false;
-    const backtickMatch = text.match(/`([^`\n]+)`/g);
-    if (backtickMatch) {
-        for (const m of backtickMatch) {
-            const content = m.slice(1, -1);
-            if (looksLikeAsciiMath(content)) return true;
-        }
-    }
-    if (/\bsqrt\([^)]+\)/.test(text)) return true;
-    if (/\b(sum|prod|int)_\([^)]+\)\^\([^)]+\)/.test(text)) return true;
-    if (/\blim_\([^)]+\)/.test(text)) return true;
-    return false;
-}
