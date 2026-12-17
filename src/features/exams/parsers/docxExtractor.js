@@ -50,15 +50,15 @@ const toLatex = (() => {
         const SYMBOL_MAP = {
             // ── Greek lowercase ──────────────────────────────────────────────────
             'α': '\\alpha', 'β': '\\beta', 'γ': '\\gamma',
-            'δ': '\\delta', 'ε': '\\epsilon', 'ζ': '\\zeta',
+            'δ': '\\delta', 'ε': '\\varepsilon', 'ζ': '\\zeta',
             'η': '\\eta', 'θ': '\\theta', 'ι': '\\iota',
             'κ': '\\kappa', 'λ': '\\lambda', 'μ': '\\mu',
             'ν': '\\nu', 'ξ': '\\xi', 'π': '\\pi',
             'ρ': '\\rho', 'σ': '\\sigma', 'τ': '\\tau',
-            'υ': '\\upsilon', 'φ': '\\phi', 'χ': '\\chi',
+            'υ': '\\upsilon', 'φ': '\\varphi', 'χ': '\\chi',
             'ψ': '\\psi', 'ω': '\\omega',
             // Variants
-            'ϕ': '\\varphi', 'ϵ': '\\varepsilon', 'ϑ': '\\vartheta',
+            'ϕ': '\\phi', 'ϵ': '\\epsilon', 'ϑ': '\\vartheta',
             'ϰ': '\\varkappa', 'ϱ': '\\varrho', 'ς': '\\varsigma',
             'ϖ': '\\varpi',
 
@@ -189,7 +189,12 @@ const toLatex = (() => {
          * \text{…}; everything else stays math, so "với x≤2" → \text{với }x\leq 2.
          */
         let eqArrDepth = 0;
-        const runToLatex = (raw, style) => {
+        // Upright names KaTeX knows as operators: \sin x gets operator spacing, \lim_{…} its limits.
+        const OPERATOR_NAMES = /^(?:sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|coth|ln|lg|log|exp|lim|liminf|limsup|max|min|sup|inf|det|dim|ker|deg|gcd|arg|hom|Pr)$/;
+        // Function application, invisible times / separator / plus (U+2061–2064): spacing hints only.
+        const INVISIBLE_OPS = /[\u2061-\u2064]/g;
+        const runToLatex = (raw, style, applied = false) => {
+            raw = raw.replace(INVISIBLE_OPS, '');
             const tokens = raw.match(/[A-Za-zÀ-ỹĐđ]+|\s+|[\s\S]/gu) || [];
             const isText = tokens.map((t) => VI_LETTER.test(t));
             // grow each Vietnamese word over neighbouring spaces and words
@@ -203,6 +208,9 @@ const toLatex = (() => {
                 const m = applySymbolMap(s, eqArrDepth > 0);
                 if (style === 'bi') return `\\boldsymbol{${m}}`;
                 if (style === 'b') return `\\mathbf{${m}}`;
+                if (style === 'p' && OPERATOR_NAMES.test(s)) return `\\${s} `;
+                // Any other upright name applied to an argument (tr A, Var X): operator spacing too.
+                if (style === 'p' && applied && /^[A-Za-z]{2,}$/.test(s)) return `\\operatorname{${s}}`;
                 if (style === 'p' && /[A-Za-z]/.test(s)) return `\\mathrm{${m}}`;
                 return m;
             };
@@ -222,6 +230,8 @@ const toLatex = (() => {
             flush();
             return out;
         };
+
+        const SCRIPT_FONTS = { script: 'mathcal', 'double-struck': 'mathbb', fraktur: 'mathfrak', 'sans-serif': 'mathsf', monospace: 'mathtt' };
 
         // ── Kiểu rPr (math run properties) ──────────────────────────────────────
         const getRPrStyle = (rPr) => {
@@ -265,7 +275,16 @@ const toLatex = (() => {
                     if (!t) return '';
 
                     // 'p' = upright (Normal text / function names), 'b', 'bi'; 'i' is the default math style
-                    return runToLatex(t.textContent, getRPrStyle(firstChild(node, 'rPr')));
+                    const rPr = firstChild(node, 'rPr');
+                    // A name followed by U+2061 (function application) – in this run or the next –
+                    // is a function name. Equations converted from MathML store "sin x" that way.
+                    const next = node.nextSibling?.nodeType === 1 && node.nextSibling.localName === 'r' ? firstChild(node.nextSibling, 't') : null;
+                    const applied = /\u2061$/.test(t.textContent) || /^\u2061/.test(next?.textContent || '');
+                    const latex = runToLatex(t.textContent, getRPrStyle(rPr), applied);
+                    // m:scr: script (ℒ), double-struck (ℝ), fraktur, sans-serif, monospace letters
+                    const scr = rPr && firstChild(rPr, 'scr');
+                    const font = scr && SCRIPT_FONTS[getMVal(scr)];
+                    return font && /^[A-Za-z]+$/.test(latex) ? `\\${font}{${latex}}` : latex;
                 }
 
                 // ── Fraction ─────────────────────────────────────────────────────

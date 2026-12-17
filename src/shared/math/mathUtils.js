@@ -9,11 +9,11 @@ const CODE_NAME = /^(?:[A-Za-z]{2,}\w*_[A-Za-z]\w+|[A-Za-z]\w*_[A-Za-z]{2,}\w*)$
 // ─── Unicode → LaTeX mapping ───────────────────────────────────────────────
 const UNICODE_TO_LATEX = [
   // Greek Lowercase
-  [/α/g, '\\alpha'], [/β/g, '\\beta'], [/γ/g, '\\gamma'], [/δ/g, '\\delta'], [/ε/g, '\\epsilon'], 
+  [/α/g, '\\alpha'], [/β/g, '\\beta'], [/γ/g, '\\gamma'], [/δ/g, '\\delta'], [/ε/g, '\\varepsilon'], 
   [/ζ/g, '\\zeta'], [/η/g, '\\eta'], [/θ/g, '\\theta'], [/ι/g, '\\iota'], [/κ/g, '\\kappa'], 
   [/λ/g, '\\lambda'], [/μ/g, '\\mu'], [/ν/g, '\\nu'], [/ξ/g, '\\xi'], [/ο/g, '\\omicron'], 
   [/π/g, '\\pi'], [/ρ/g, '\\rho'], [/σ/g, '\\sigma'], [/τ/g, '\\tau'], [/υ/g, '\\upsilon'], 
-  [/φ/g, '\\phi'], [/χ/g, '\\chi'], [/ψ/g, '\\psi'], [/ω/g, '\\omega'],
+  [/φ/g, '\\varphi'], [/ϕ/g, '\\phi'], [/ϵ/g, '\\epsilon'], [/χ/g, '\\chi'], [/ψ/g, '\\psi'], [/ω/g, '\\omega'],
   
   // Greek Uppercase
   [/Γ/g, '\\Gamma'], [/Δ/g, '\\Delta'], [/Θ/g, '\\Theta'], [/Λ/g, '\\Lambda'], [/Ξ/g, '\\Xi'], 
