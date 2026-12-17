@@ -31,7 +31,7 @@ import { storedSecurity } from '../utils/examSecurity';
 import { useState, useEffect, useRef, useMemo } from "react";
 
 import { db } from "@/shared/config/firestore";
-import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, updateDoc, orderBy, limit, getCountFromServer, Timestamp } from "firebase/firestore";
 import { storeExamImage, publishExam, deleteExam, updateExamSettings } from '../services/examApi';
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { Link, useSearchParams } from "react-router-dom";
@@ -164,20 +164,45 @@ const loadRecentExams = async (uid) => {
 const submittedMillis = (item) => item.submittedAt?.toMillis ? item.submittedAt.toMillis() : new Date(item.submittedAt).getTime();
 
 // Bài nộp mới nhất của các đề do giáo viên sở hữu, kèm số bài chưa xem.
-const loadNotifications = async (uid) => {
+const NOTIFICATION_LIMIT = 10;
+
+// One ordered, limited query plus a server-side count (needs the submissions index in
+// firestore.indexes.json). Every submission carries its exam owner's teacherId, so this covers
+// all of the teacher's exams, archived ones included, without one query per exam.
+const loadNotificationsIndexed = async (uid, lastSeenTime) => {
+    const mine = [collection(db, "submissions"), where("teacherId", "==", uid), where("schemaVersion", "==", 2)];
+    const [latest, unread] = await Promise.all([
+        getDocs(query(...mine, orderBy("submittedAt", "desc"), limit(NOTIFICATION_LIMIT))),
+        getCountFromServer(query(...mine, where("submittedAt", ">", Timestamp.fromMillis(lastSeenTime)))),
+    ]);
+    return {
+        notifications: latest.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })),
+        unread: unread.data().count,
+    };
+};
+
+// Previous approach, kept for a project whose index is not deployed yet: one query per exam.
+const loadNotificationsPerExam = async (uid, lastSeenTime) => {
     const examsSnap = await getDocs(query(collection(db, "exams"), where("teacherId", "==", uid)));
     const myExamIds = examsSnap.docs.map((d) => d.id);
     if (myExamIds.length === 0) return { notifications: [], unread: 0 };
-
-    // Each query checks one exam owner, within Firestore Rules' access limit.
-    const subSnaps = await mapConcurrent(myExamIds.slice(0, 30), examId => getDocs(query(
+    const subSnaps = await mapConcurrent(myExamIds, examId => getDocs(query(
         collection(db, "submissions"), where("examId", "==", examId), where("teacherId", "==", uid), where("schemaVersion", "==", 2)
     )));
     const list = subSnaps.flatMap(subSnap => subSnap.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })));
     list.sort((a, b) => submittedMillis(b) - submittedMillis(a));
+    return { notifications: list.slice(0, NOTIFICATION_LIMIT), unread: list.filter(item => submittedMillis(item) > lastSeenTime).length };
+};
 
+const loadNotifications = async (uid) => {
     const lastSeenTime = Number(storageOperation('getItem', `notifications_last_seen_${uid}`).value || 0);
-    return { notifications: list.slice(0, 10), unread: list.filter(item => submittedMillis(item) > lastSeenTime).length };
+    try {
+        return await loadNotificationsIndexed(uid, lastSeenTime);
+    } catch (err) {
+        if (err?.code !== 'failed-precondition') throw err; // missing composite index
+        console.warn('Thiếu index Firestore cho thông báo; dùng cách truy vấn theo từng đề:', err.message);
+        return loadNotificationsPerExam(uid, lastSeenTime);
+    }
 };
 
 export default function TeacherDashboard() {
