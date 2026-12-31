@@ -2,7 +2,7 @@
 // PDF is kept as is; pictures, text and Word (.docx) pages are drawn and packed with jsPDF.
 import { pageSlices } from '../utils/pageSlices.js';
 
-export const MAX_BYTES = 10 * 1024 * 1024;
+export const MAX_BYTES = 30 * 1024 * 1024;
 const PICTURES = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 export const ACCEPT = ['pdf', 'docx', 'txt', 'md', ...PICTURES].map(ext => '.' + ext).join(',');
 const MAX_PAGES = 120;
@@ -127,11 +127,10 @@ async function pack(draw, quality, onPage) {
 /** The PDF bytes for `file`. Throws an Error with a message fit to show the user. */
 export async function toPdf(file, onPage) {
   const extension = file.name.split('.').pop().toLowerCase();
-  if (file.size > 30 * 1024 * 1024) throw new Error('File quá lớn (tối đa 30 MB trước khi chuyển).');
+  if (file.size > MAX_BYTES) throw new Error('File quá lớn (tối đa 30 MB).');
   if (extension === 'pdf') {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Error('File này không phải PDF hợp lệ.');
-    if (bytes.length > MAX_BYTES) throw new Error('File PDF phải nhỏ hơn 10 MB.');
     return bytes;
   }
   const draw = extension === 'docx' ? drawWord : ['txt', 'md'].includes(extension) ? drawText : PICTURES.includes(extension) ? drawPicture : null;
@@ -147,5 +146,5 @@ export async function toPdf(file, onPage) {
     }
     if (bytes.length <= MAX_BYTES) return bytes;
   }
-  throw new Error('Bản PDF vẫn lớn hơn 10 MB. Hãy chia nhỏ tài liệu.');
+  throw new Error('Bản PDF vẫn lớn hơn 30 MB. Hãy chia nhỏ tài liệu.');
 }

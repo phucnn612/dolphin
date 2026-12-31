@@ -100,3 +100,27 @@ test('the next page starts where the last one stopped', async () => {
   assert.equal(new Set([...first.documents, ...second.documents].map(d => d.id)).size, 30);
 });
 
+test('a 30 MB PDF fits, travels in parts and cannot be published with one missing', async () => {
+  const { api } = shelf();
+  const length = DOCUMENT_LIMITS.length;
+  assert.equal(length, Math.ceil(30 * 1024 * 1024 / 3) * 4);
+  const { documentId, chunkSize } = await api.createDocument('a', { ...info, length });
+  const count = Math.ceil(length / chunkSize);
+  const part = i => (i ? 'A' : 'JVBERi0x' + 'A'.repeat(chunkSize - 8)).padEnd(Math.min(chunkSize, length - i * chunkSize), 'A').slice(0, length - i * chunkSize);
+  for (let i = 0; i < count - 1; i++) await api.uploadDocumentPart('a', { documentId, index: i, data: part(i) });
+  await assert.rejects(api.publishDocument('a', { documentId }), { code: 'failed-precondition' });
+  await api.uploadDocumentPart('a', { documentId, index: count - 1, data: part(count - 1) });
+  await api.publishDocument('a', { documentId });
+  const last = await api.getDocumentPart('b', { documentId, index: count - 1 });
+  assert.deepEqual([last.chunks, last.data], [count, part(count - 1)]);
+});
+
+test('parts are stored as bytes; files stored as text before that still open', async () => {
+  const { api, rows } = shelf();
+  const documentId = await publish(api, 'a', 'JVBERi0x');
+  const key = `documents/${documentId}/parts/0`;
+  assert.deepEqual(rows.get(key).bytes, Buffer.from('%PDF-1'));
+  rows.set(key, { data: 'JVBERi0x' });
+  assert.equal((await api.getDocumentPart('b', { documentId, index: 0 })).data, 'JVBERi0x');
+});
+

@@ -20,6 +20,7 @@ export function memoryDb(initial = {}) {
     where: (field, op, value) => query(name, [...filters, [field, op, value]], order, max),
     orderBy: (field, direction = 'asc') => query(name, filters, [field, direction === 'desc' ? -1 : 1], max),
     limit: count => query(name, filters, order, count),
+    select: () => query(name, filters, order, max), // field masks change nothing here
     get: async () => {
       let found = [...rows].filter(([path]) => path.startsWith(name + '/') && !path.slice(name.length + 1).includes('/'))
         .filter(([, row]) => filters.every(([f, op, v]) => (op === '==' ? row[f] === v : typeof row[f] === typeof v && (op === '<' ? row[f] < v : row[f] > v))));
@@ -31,5 +32,13 @@ export function memoryDb(initial = {}) {
     doc: (key = 'id' + (++n)) => document(name, key),
     ...query(name),
   });
-  return { db: { collection, batch: () => tx, runTransaction: fn => fn(tx) }, rows };
+  // getAll(...refs, { fieldMask }): the mask is applied, so a field left out of it is really missing.
+  const getAll = (...args) => {
+    const mask = args.at(-1)?.fieldMask;
+    return Promise.all((mask ? args.slice(0, -1) : args).map(async r => {
+      const found = await r.get(), row = found.data();
+      return mask && row ? { ...found, data: () => Object.fromEntries(mask.filter(f => f in row).map(f => [f, row[f]])) } : found;
+    }));
+  };
+  return { db: { collection, getAll, batch: () => tx, runTransaction: fn => fn(tx) }, rows };
 }
