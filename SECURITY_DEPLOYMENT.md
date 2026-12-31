@@ -15,6 +15,11 @@ chỉ deploy Rules sẽ khiến luồng cũ không hoạt động. Không còn c
     Project settings → Service accounts). Chỉ đặt trên Vercel, không đưa vào Git hay
     frontend; không có biến này API trả lỗi 500.
   - `VITE_APPCHECK_SITE_KEY`: site key reCAPTCHA Enterprise cho bản build frontend.
+  - `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: kho Cloudflare R2
+    chứa PDF của mục Tài liệu. Khóa chỉ cần quyền Object Read & Write trên đúng bucket đó.
+    Bucket để riêng tư, có CORS cho `GET`/`PUT` (header `range`, `content-type`) và quy tắc
+    tự xóa `uploading/` sau 1 ngày. Thiếu một trong bốn biến thì PDF mới lưu trong Firestore;
+    đã có tài liệu trên R2 thì không gỡ các biến này.
   - Không đặt `APP_CHECK_REQUIRED` trên production; giá trị `false` chỉ dùng khi chạy
     Emulator.
 - Đăng ký App Check cho web app hiện có bằng reCAPTCHA Enterprise, khai báo đúng

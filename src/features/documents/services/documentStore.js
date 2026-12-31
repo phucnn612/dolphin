@@ -1,5 +1,6 @@
-// A PDF travels to and from the server as base64 parts; the server stores them as bytes.
-import { createDocument, uploadDocumentPart, publishDocument, getDocumentPart, deleteDocument } from '@/features/exams/services/examApi';
+// A PDF goes straight to and from the file store (Cloudflare R2) with links the server signs.
+// Files from before that, or a server without R2, use base64 parts through the server instead.
+import { createDocument, uploadDocumentPart, publishDocument, getDocumentPart, getDocumentLink, deleteDocument } from '@/features/exams/services/examApi';
 
 export function toBase64(bytes) {
   let text = '';
@@ -21,11 +22,25 @@ async function inParallel(count, task, onProgress) {
   if (bad) throw bad.reason;
 }
 
+/** XMLHttpRequest, because fetch does not tell how much has been sent. */
+const sendFile = (url, bytes, onProgress) => new Promise((resolve, reject) => {
+  const request = new XMLHttpRequest();
+  const failed = () => reject(new Error('Không tải được file lên. Kiểm tra mạng rồi thử lại.'));
+  request.open('PUT', url);
+  request.setRequestHeader('Content-Type', 'application/pdf');
+  request.upload.onprogress = event => onProgress?.(event.loaded / event.total);
+  request.onload = () => (request.status === 200 ? resolve() : failed());
+  request.onerror = failed;
+  request.send(bytes);
+});
+
 export async function publishPdf({ title, bytes, pages, thumb, access }, onProgress) {
-  const data = toBase64(bytes);
-  const { documentId, chunkSize } = await createDocument({ title, length: data.length, pages, thumb, ...access });
+  const length = Math.ceil(bytes.length / 3) * 4; // as base64
+  const { documentId, chunkSize, uploadUrl } = await createDocument({ title, length, bytes: bytes.length, pages, thumb, ...access });
   try {
-    await inParallel(Math.ceil(data.length / chunkSize),
+    const data = uploadUrl ? '' : toBase64(bytes);
+    if (uploadUrl) await sendFile(uploadUrl, bytes, onProgress);
+    else await inParallel(Math.ceil(data.length / chunkSize),
       index => uploadDocumentPart({ documentId, index, data: data.slice(index * chunkSize, (index + 1) * chunkSize) }), onProgress);
     await publishDocument({ documentId });
   } catch (error) {
@@ -34,15 +49,42 @@ export async function publishPdf({ title, bytes, pages, thumb, access }, onProgr
   }
 }
 
+const RANGE = 512 * 1024;
+
+/** The parts of a file in R2: byte ranges read with a link that is renewed before it runs out. */
+export function rangeReader(size, getLink = getDocumentLink, now = Date.now) {
+  let link = null, until = 0;
+  return async ({ documentId, index }) => {
+    if (!link || now() > until) {
+      until = Infinity; // parts asked for meanwhile wait for the same link
+      link = getLink({ documentId }).then(({ url, seconds }) => { until = now() + (seconds - 60) * 1000; return url; });
+      link.catch(() => { link = null; });
+    }
+    const url = await link;
+    const begin = index * RANGE, end = Math.min(size, begin + RANGE);
+    const bytes = await fetch(url, { headers: { Range: `bytes=${begin}-${end - 1}` } })
+      .then(async response => (response.status === 206 ? new Uint8Array(await response.arrayBuffer()) : null)).catch(() => null);
+    if (bytes?.length !== end - begin) {
+      link = null; // a new try starts with a new link
+      throw new Error('Không tải được tài liệu. Kiểm tra mạng rồi thử lại.');
+    }
+    return { bytes };
+  };
+}
+
+/** The reader for one document of the shelf, wherever its file is. R2 answers six ranges twice as fast as three. */
+export const openDocument = ({ id, chunks, size, inFiles }) => (inFiles
+  ? documentParts(id, Math.ceil(size / RANGE), rangeReader(size), 6) : documentParts(id, chunks));
+
 /**
  * A published PDF read part by part. Each part is asked for once and kept; the newest request goes
  * first, because it is for the page the reader is looking at now.
  */
-export function documentParts(documentId, chunks, getPart = getDocumentPart) {
+export function documentParts(documentId, chunks, getPart = getDocumentPart, atOnce = 3) {
   const parts = new Map(); // index -> promise of bytes
   let waiting = [], active = 0;
   const next = () => {
-    while (active < 3 && waiting.length) {
+    while (active < atOnce && waiting.length) {
       active++;
       waiting.pop().run().finally(() => { active--; next(); });
     }
@@ -53,7 +95,7 @@ export function documentParts(documentId, chunks, getPart = getDocumentPart) {
     if (!parts.has(index)) {
       const promise = new Promise((resolve, reject) => {
         // Every part but the last is a multiple of 4 characters, so each decodes on its own.
-        waiting.push({ index, run: () => getPart({ documentId, index }).then(({ data }) => resolve(Uint8Array.from(atob(data), c => c.charCodeAt(0)))).catch(reject) });
+        waiting.push({ index, run: () => getPart({ documentId, index }).then(({ data, bytes }) => resolve(bytes ?? Uint8Array.from(atob(data), c => c.charCodeAt(0)))).catch(reject) });
       });
       promise.catch(() => parts.delete(index)); // so it can be asked for again
       parts.set(index, promise);

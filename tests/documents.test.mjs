@@ -40,3 +40,31 @@ test('a part that failed is fetched again when asked for again', async () => {
   assert.deepEqual([...await parts.read(12, 14)], [12, 13]);
   assert.equal(asked.filter(i => i === 2).length, 2);
 });
+
+test('a file in R2 is read by byte ranges; one link serves many, and a refused one is replaced', async () => {
+  const { rangeReader } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  const size = 1200000, whole = Uint8Array.from({ length: size }, (_, i) => i % 251);
+  let links = 0, clock = 0, refuse = false;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, { headers }) => {
+    if (refuse) return new Response('', { status: 403 });
+    const [from, to] = headers.Range.slice(6).split('-').map(Number);
+    return new Response(whole.subarray(from, to + 1), { status: 206 });
+  };
+  try {
+    const parts = documentParts('d', 3, rangeReader(size, async () => ({ url: 'u' + (++links), seconds: 300 }), () => clock));
+    assert.equal((await parts.ends()).length, size);
+    assert.equal(links, 1);
+    refuse = true;
+    await assert.rejects(parts.read(600000, 600010), /Không tải được/);
+    refuse = false;
+    assert.deepEqual([...await parts.read(600000, 600010)], [...whole.subarray(600000, 600010)]);
+    assert.equal(links, 2);
+    assert.deepEqual(await parts.all(), whole);
+    const late = rangeReader(size, async () => ({ url: 'u' + (++links), seconds: 300 }), () => clock);
+    await late({ documentId: 'd', index: 0 });
+    clock = 240001;
+    await late({ documentId: 'd', index: 0 });
+    assert.equal(links, 4);
+  } finally { globalThis.fetch = real; }
+});

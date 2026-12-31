@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { documentParts } from '../services/documentStore';
+import { openDocument } from '../services/documentStore';
 import { drawPage, openParts } from '../services/pdf';
 import { updateDocument } from '@/features/exams/services/examApi';
 import PrivacyFields from './PrivacyFields';
@@ -42,6 +42,7 @@ function Page({ pdf, number, width, shape, cover }) {
 }
 
 export default function DocumentViewer({ document: info, onClose, onDelete, onChange }) {
+  const { id, chunks, size, inFiles } = info;
   const modal = useRef(null);
   const frame = useRef(null);
   const pages = useRef(null);
@@ -59,7 +60,7 @@ export default function DocumentViewer({ document: info, onClose, onDelete, onCh
   useEffect(() => { modal.current.showModal(); }, []);
   useEffect(() => {
     let live = true;
-    const parts = documentParts(info.id, info.chunks);
+    const parts = openDocument({ id, chunks, size, inFiles });
     const source = openParts(parts, error => setFailure({ message: error.message, retry: true }));
     reader.current = { parts, retry: source.retry };
     source.opened.then(async pdf => {
@@ -67,7 +68,7 @@ export default function DocumentViewer({ document: info, onClose, onDelete, onCh
       if (live) setFile({ pdf, shape: w / h });
     }).catch(() => { if (live) setFailure({ message: 'Không mở được tài liệu.' }); });
     return () => { live = false; source.close(); };
-  }, [info.id, info.chunks]);
+  }, [id, chunks, size, inFiles]);
 
   // Wider pages are taller: keep the reader at the same place, and draw sharp again.
   useEffect(() => {

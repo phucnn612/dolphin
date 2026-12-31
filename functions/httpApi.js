@@ -2,10 +2,11 @@ import { ExamError } from './policy.js';
 
 // Everything a student or teacher may call. Anything else is 404 before touching data.
 export const METHODS = ['storeExamImage','getExamImage','publishExam', 'getExamInfo', 'startAttempt', 'saveAnswers', 'submitAttempt', 'finishExpiredAttempts', 'getReview', 'deleteExam', 'updateExamSettings', 'manageKeys', 'recalculateSubmission', 'reviewIntegrity',
-  'createDocument', 'uploadDocumentPart', 'publishDocument', 'updateDocument', 'listDocuments', 'getDocumentPart', 'deleteDocument'];
+  'createDocument', 'uploadDocumentPart', 'publishDocument', 'updateDocument', 'listDocuments', 'getDocumentPart', 'getDocumentLink', 'deleteDocument'];
 
-// Many small calls make up one file or picture: these have their own, larger rate limit.
-const CHUNKED = ['storeExamImage', 'getExamImage', 'uploadDocumentPart', 'getDocumentPart'];
+// Many small calls make up one file or picture: these have their own, larger rate limit, and do not
+// wait for each other.
+const CHUNKED = ['storeExamImage', 'getExamImage', 'uploadDocumentPart', 'getDocumentPart', 'getDocumentLink'];
 
 const STATUS = {
   'session-conflict': 409, 'invalid-argument': 400, 'failed-precondition': 400, unauthenticated: 401, 'permission-denied': 403,

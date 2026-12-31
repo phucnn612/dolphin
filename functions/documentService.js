@@ -1,11 +1,12 @@
 // The "Tài liệu" shelf: any signed-in user may publish a PDF. Its author decides who may see it
 // (everyone signed in, or only chosen people) and whether those readers may download it.
-// The browser converts files to PDF; the PDF is kept in Firestore as binary parts, because the
-// free plan has no file storage and one request body on Vercel is limited to 4.5 MB. Parts travel
-// as base64 and are stored as bytes: a quarter less space and database traffic.
+// The browser converts files to PDF and sends it straight to Cloudflare R2 (see r2.js); Firestore
+// keeps only the title, cover and privacy. Without R2, and for files from before it, the PDF is in
+// Firestore as binary parts of under 1 MiB, which travel through Vercel as base64.
 import { fail, id } from './policy.js';
 import { rosterResolver } from './roster.js';
 import { rankBySearch } from './searchRank.js';
+import { r2Store } from './r2.js';
 
 export const DOCUMENT_LIMITS = {
   length: Math.ceil(30 * 1024 * 1024 / 3) * 4, // a 30 MB PDF, in base64 characters
@@ -14,6 +15,8 @@ export const DOCUMENT_LIMITS = {
   // Everything together: 500 MB stored, counted like `length`. The exam data shares the same free
   // 1 GiB, so the shelf may not fill it.
   total: Math.ceil(500 * 1000 * 1000 / 3) * 4,
+  // Files in R2, in bytes: 9 GB, because R2 charges for what goes over its free 10 GB.
+  filesTotal: 9e9,
   thumb: 60000,
   title: 150,
   pages: 1000,
@@ -24,14 +27,16 @@ const PAGE = 24;
 // A search looks at the newest thousand documents, without their covers (60 KB each).
 const SEARCHED = 1000;
 const FOUND = 48;
-const SEARCH_FIELDS = ['title', 'authorId', 'authorName', 'publishedAt', 'pages', 'length', 'chunks', 'audience', 'allowDownload', 'viewers'];
+const SEARCH_FIELDS = ['title', 'authorId', 'authorName', 'publishedAt', 'pages', 'length', 'chunks', 'bytes', 'audience', 'allowDownload', 'viewers'];
 const whole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 // A private file is for its author and the chosen people only; an admin does not see it either.
 const canView = (uid, doc) => doc.authorId === uid || doc.audience !== 'chosen' || Boolean(doc.viewers?.some(v => v.uid === uid));
 
-export function documentService(db, now = Date.now) {
+export function documentService(db, now = Date.now, files = r2Store()) {
   const documents = () => db.collection('documents');
-  const totals = () => db.collection('documentStats').doc('all');
+  // A document with `bytes` has its file in R2. The two places have their own totals.
+  const totals = inFiles => db.collection('documentStats').doc(inFiles ? 'files' : 'all');
+  const store = () => files || fail('unavailable', 'Kho file đang tạm ngưng. Vui lòng thử lại sau.');
   const resolveRoster = rosterResolver(db);
   const privacy = async ({ audience = 'all', allowDownload = true, viewers = [] }) => {
     if (!['all', 'chosen'].includes(audience) || typeof allowDownload !== 'boolean') fail('invalid-argument', 'Cài đặt quyền riêng tư không hợp lệ.');
@@ -45,27 +50,31 @@ export function documentService(db, now = Date.now) {
     return { ref, data: snapshot.data() };
   };
   const ownUpload = async (uid, documentId) => {
-    const found = await load(documentId, ['authorId', 'status', 'chunks', 'length']);
+    const found = await load(documentId, ['authorId', 'status', 'chunks', 'length', 'bytes']);
     if (found.data.authorId !== uid || found.data.status !== 'uploading')
       fail('permission-denied', 'Không thể ghi vào tài liệu này.');
     return found;
   };
   /** Delete a document with its parts and give its space back. */
-  const remove = ref => db.runTransaction(async tx => {
-    const [snapshot, stats] = await Promise.all([tx.get(ref), tx.get(totals())]);
-    if (!snapshot.exists) return;
-    const { chunks, length } = snapshot.data();
-    for (let i = 0; i < chunks; i++) tx.delete(ref.collection('parts').doc(String(i)));
-    tx.delete(ref);
-    tx.set(totals(), { length: Math.max(0, (stats.data()?.length || 0) - length) });
-  });
+  const remove = async (ref, bytes) => {
+    // The file goes first: if that fails the document is still there to try again.
+    if (bytes) await store().remove(ref.id);
+    await db.runTransaction(async tx => {
+      const [snapshot, stats] = await Promise.all([tx.get(ref), tx.get(totals(bytes))]);
+      if (!snapshot.exists) return;
+      const { chunks, length } = snapshot.data();
+      for (let i = 0; i < chunks; i++) tx.delete(ref.collection('parts').doc(String(i)));
+      tx.delete(ref);
+      tx.set(totals(bytes), { length: Math.max(0, (stats.data()?.length || 0) - (bytes || length)) });
+    });
+  };
 
   /** What the shelf shows of one document. */
   const card = (uid, admin, [documentId, doc]) => {
-    const { title, authorName, publishedAt, pages, length, chunks, thumb, audience = 'all', allowDownload = true, viewers = [] } = doc;
+    const { title, authorName, publishedAt, pages, length, chunks, bytes, thumb, audience = 'all', allowDownload = true, viewers = [] } = doc;
     const mine = doc.authorId === uid;
     return {
-      id: documentId, title, authorName, publishedAt, pages, chunks, size: Math.floor(length * 3 / 4), thumb,
+      id: documentId, title, authorName, publishedAt, pages, chunks, size: bytes || Math.floor(length * 3 / 4), inFiles: Boolean(bytes), thumb,
       audience, mine, canDelete: admin || mine, canDownload: mine || allowDownload,
       // Who else was chosen is the author's business only.
       ...(mine && { allowDownload, viewers: viewers.map(({ name, shortId, uid: viewer }) => ({ name, shortId, uid: viewer })) }),
@@ -81,10 +90,13 @@ export function documentService(db, now = Date.now) {
   };
 
   return {
-    async createDocument(uid, { title, length, pages, thumb, ...settings } = {}) {
+    async createDocument(uid, { title, length, bytes, pages, thumb, ...settings } = {}) {
       const name = typeof title === 'string' ? title.trim() : '';
       if (!name || name.length > DOCUMENT_LIMITS.title) fail('invalid-argument', `Tên tài liệu cần từ 1 đến ${DOCUMENT_LIMITS.title} ký tự.`);
       if (!whole(length, 8, DOCUMENT_LIMITS.length)) fail('invalid-argument', 'File PDF phải nhỏ hơn 30 MB.');
+      // Only a page that knows about R2 sends `bytes`; one opened before that still sends parts.
+      const inFiles = Boolean(files) && bytes !== undefined;
+      if (inFiles && (!Number.isInteger(bytes) || Math.ceil(bytes / 3) * 4 !== length)) fail('invalid-argument', 'Kích thước file không hợp lệ.');
       if (!whole(pages, 1, DOCUMENT_LIMITS.pages)) fail('invalid-argument', 'Số trang không hợp lệ.');
       if (typeof thumb !== 'string' || thumb.length > DOCUMENT_LIMITS.thumb || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(thumb))
         fail('invalid-argument', 'Ảnh bìa không hợp lệ.');
@@ -92,21 +104,23 @@ export function documentService(db, now = Date.now) {
 
       // Uploads abandoned half way are cleared before space is counted.
       const stale = await documents().where('expiresAt', '<', now()).limit(10).get();
-      for (const doc of stale.docs) await remove(doc.ref);
+      for (const doc of stale.docs) await remove(doc.ref, doc.data().bytes);
       const mine = await documents().where('authorId', '==', uid).limit(DOCUMENT_LIMITS.perUser + 1).select().get();
       if (mine.docs.length >= DOCUMENT_LIMITS.perUser) fail('resource-exhausted', `Mỗi tài khoản đăng tối đa ${DOCUMENT_LIMITS.perUser} tài liệu. Hãy xóa bớt.`);
 
       const profile = (await db.collection('users').doc(uid).get()).data();
-      const ref = documents().doc(), chunks = Math.ceil(length / DOCUMENT_LIMITS.chunk);
+      const ref = documents().doc(), chunks = inFiles ? 0 : Math.ceil(length / DOCUMENT_LIMITS.chunk);
+      const size = inFiles ? bytes : length, limit = inFiles ? DOCUMENT_LIMITS.filesTotal : DOCUMENT_LIMITS.total;
       await db.runTransaction(async tx => {
-        const used = (await tx.get(totals())).data()?.length || 0;
-        if (used + length > DOCUMENT_LIMITS.total) fail('resource-exhausted', 'Kho tài liệu đã đầy. Cần xóa bớt tài liệu cũ.');
-        tx.set(totals(), { length: used + length });
+        const used = (await tx.get(totals(inFiles))).data()?.length || 0;
+        if (used + size > limit) fail('resource-exhausted', 'Kho tài liệu đã đầy. Cần xóa bớt tài liệu cũ.');
+        tx.set(totals(inFiles), { length: used + size });
         tx.set(ref, {
           title: name, authorId: uid, authorName: String(profile?.displayName || 'Người dùng').slice(0, 100),
-          pages, length, chunks, thumb, ...access, status: 'uploading', expiresAt: now() + 3600000,
+          pages, length, chunks, ...(inFiles && { bytes }), thumb, ...access, status: 'uploading', expiresAt: now() + 3600000,
         });
       });
+      if (inFiles) return { documentId: ref.id, uploadUrl: files.uploadLink(ref.id, bytes) };
       return { documentId: ref.id, chunkSize: DOCUMENT_LIMITS.chunk };
     },
 
@@ -123,10 +137,14 @@ export function documentService(db, now = Date.now) {
 
     async publishDocument(uid, { documentId } = {}) {
       const { ref, data: doc } = await ownUpload(uid, documentId);
-      // Names only: reading a 30 MB file back just to count its parts would waste the free quota.
-      // Part numbers are checked on the way in, so the right count means all of them.
-      const parts = await ref.collection('parts').select().get();
-      if (parts.docs.length !== doc.chunks) fail('failed-precondition', 'Tài liệu chưa tải lên đủ.');
+      if (doc.bytes) {
+        if (!await store().keep(ref.id, doc.bytes)) fail('failed-precondition', 'File tải lên chưa đủ hoặc không phải PDF.');
+      } else {
+        // Names only: reading a 30 MB file back just to count its parts would waste the free quota.
+        // Part numbers are checked on the way in, so the right count means all of them.
+        const parts = await ref.collection('parts').select().get();
+        if (parts.docs.length !== doc.chunks) fail('failed-precondition', 'Tài liệu chưa tải lên đủ.');
+      }
       await db.runTransaction(async tx => { tx.update(ref, { status: 'ready', publishedAt: now(), expiresAt: null }); });
       return {};
     },
@@ -179,11 +197,18 @@ export function documentService(db, now = Date.now) {
       return { data: data ?? bytes.toString('base64'), chunks: doc.chunks };
     },
 
+    /** A link to the file itself, good for a few minutes; the reader then asks again and is checked again. */
+    async getDocumentLink(uid, { documentId } = {}) {
+      const { ref, data: doc } = await load(documentId, ['authorId', 'status', 'bytes', 'audience', 'viewers']);
+      if (doc.status !== 'ready' || !doc.bytes || !canView(uid, doc)) fail('not-found', 'Tài liệu không còn nữa.');
+      return { url: store().readLink(ref.id), seconds: files.linkSeconds };
+    },
+
     async deleteDocument(uid, { documentId } = {}) {
-      const { ref, data: doc } = await load(documentId, ['authorId']);
+      const { ref, data: doc } = await load(documentId, ['authorId', 'bytes']);
       if (doc.authorId !== uid && (await db.collection('users').doc(uid).get()).data()?.role !== 'admin')
         fail('permission-denied', 'Chỉ người đăng mới được xóa tài liệu này.');
-      await remove(ref);
+      await remove(ref, doc.bytes);
       return {};
     },
   };

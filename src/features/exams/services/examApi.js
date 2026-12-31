@@ -43,4 +43,5 @@ export const publishDocument = call('publishDocument');
 export const updateDocument = call('updateDocument');
 export const listDocuments = call('listDocuments');
 export const getDocumentPart = call('getDocumentPart');
+export const getDocumentLink = call('getDocumentLink');
 export const deleteDocument = call('deleteDocument');
