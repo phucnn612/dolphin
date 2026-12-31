@@ -426,7 +426,7 @@
 .explanation-compact .explanation-title { font-size: 11px; margin-bottom: 2px; }
 
 /* Review answer markers: explicit foreground/background pairs, independent of utility remapping. */
-.app-shell .review-answer-correct[class] { color: #fff; background-color: #166534; border-color: #166534; }
+.app-shell .review-answer-correct[class] { color: #166534; background-color: #dcfce7; border-color: #86efac; }
 
 /* Teacher editing tools */
 .studio { margin: 10px 0; padding: 10px; border: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
@@ -446,3 +446,25 @@
 
 /* Long question lists: the browser skips layout and paint for cards far off screen. */
 @media screen { .offscreen-skip { content-visibility: auto; contain-intrinsic-size: auto 320px; } }
+
+/* Check mark of a multiple-choice box: drawn, so it is crisp and centred in every font. */
+.tick-mark { display: block; width: 7px; height: 13px; border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: translateY(-1.5px) rotate(45deg); }
+
+/* Wrong-answer sheet: plain black on white, like the Word file. */
+.export-sheet { padding: 28px 36px; font-family: "Times New Roman", serif; font-size: 16px; line-height: 1.5; color: #000; background: #fff; }
+.export-sheet h2 { text-align: center; font-size: 20px; font-weight: 700; }
+.export-sheet .export-title { text-align: center; font-weight: 700; margin-bottom: 14px; }
+.export-sheet section { border-top: 1px solid #bfbfbf; margin-top: 16px; padding-top: 12px; }
+.export-sheet .export-heading { font-weight: 700; }
+.export-sheet .export-line { margin-top: 4px; }
+.export-sheet .export-choice { display: flex; gap: 8px; padding-left: 20px; }
+.export-sheet .export-pair { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 4px; }
+.export-sheet .export-choice + .export-pair { padding-left: 40px; }
+.export-sheet .export-explanation { margin-top: 8px; }
+/* Code prints black on white, not as the dark block of the screen. */
+.export-sheet .rich-text-content :is(code.rt-block, pre) { color: #000; background: #fff; border: 1px solid #bfbfbf; }
+.export-sheet .rich-text-content [class^="tok-"] { color: inherit; font-style: normal; }
+@media print { .export-paper .action-row { display: none; } .export-sheet { padding: 0; } @page { margin: 16mm; } }
+
+/* Flagged question: one red corner on its number box. */
+.flag-corner { position: absolute; top: 0; right: 0; border-top: 11px solid #dc2626; border-left: 11px solid transparent; border-top-right-radius: 3px; }

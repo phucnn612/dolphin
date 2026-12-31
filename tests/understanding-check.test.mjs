@@ -38,4 +38,6 @@ test('review filters count whole graded questions and keep original answer posit
   assert.deepEqual(groups.all.map(q => q.reviewScore), [1, null, null, 0.5, 0]);
   assert.deepEqual(groups.correct.map(q => q.originalIndex), [0]);
   assert.deepEqual(groups.incorrect.map(q => q.originalIndex), [3, 4]);
+  assert.deepEqual(groups.wrong.map(q => q.originalIndex), [3]);
+  assert.deepEqual(groups.skipped.map(q => q.originalIndex), [4]);
 });

@@ -15,6 +15,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import useDocumentTitle from "@/shared/hooks/useDocumentTitle";
 import InProgressExams from '../components/InProgressExams';
+import { formatCount } from '../utils/formatCount';
 
 export default function StudentDashboard() {
   const { currentUser } = useAuth();
@@ -287,7 +288,7 @@ export default function StudentDashboard() {
                     <div className="student-result-score"><span>Điểm</span><strong>{sub.score ?? '—'}<small> / 10</small></strong></div>
                   </div>
                   <div className="student-result-bottom">
-                    <span className="student-correct-count">{sub.correctCount ?? '—'} / {sub.totalQuestions ?? '—'} câu đúng</span>
+                    <span className="student-correct-count">{formatCount(sub.correctCount)} / {sub.totalQuestions ?? '—'} câu đúng</span>
                     <div className="student-result-actions">
                       {pending ? <span className="student-review-locked" role="status">Đang kiểm tra…</span> : reviewLocked ? <span className="student-review-locked">Đang khóa</span> : <Link to={`/student/review/${sub.id}?from=student`}>Xem bài làm</Link>}
                       <button onClick={() => navigate(`/student/exam/${sub.examId}`)} disabled={pending || limitReached} aria-label={`Làm lại đề ${sub.examTitle}`} title={pending ? 'Đang tải cài đặt của đề' : config.removed ? 'Giáo viên đã gỡ đề này' : limitReached ? 'Hết lượt làm bài' : 'Làm lại đề thi'}>{config?.removed ? 'Đề đã gỡ' : limitReached ? 'Hết lượt' : 'Làm lại'}</button>

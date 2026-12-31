@@ -11,6 +11,7 @@ import { useParams, Link, useLocation, useNavigate } from "react-router-dom";
 import { getReview } from '../services/examApi';
 
 import RichTextRenderer from "@/shared/components/RichTextRenderer";
+import WrongAnswersExport from '../components/WrongAnswersExport';
 
 /** Helper to determine if all options are short for grid rendering */
 function isShortOptions(options) {
@@ -38,7 +39,7 @@ export default function ReviewExam() {
     const fromTeacher = ownsExam(currentUser?.uid, examInfo);
     const accessKey = `${currentUser?.uid || ''}/${submissionId}`;
     const [loadedFor, setLoadedFor] = useState(null);
-    const [filter, setFilter] = useState("all"); // all, correct, incorrect
+    const [filter, setFilter] = useState("all"); // all, correct, wrong, skipped
 
     // "Quay lại" returns to the page the user actually came from (browser history), never a
     // hard-coded dashboard. The fallback only applies when there is no history, and follows
@@ -107,7 +108,13 @@ export default function ReviewExam() {
 
     const groups = reviewGroups(submission.examSnapshot, submission.answers);
     const filteredQuestions = groups[filter];
-    const hasPartialCredit = groups.incorrect.some(q => q.reviewScore > 0);
+    const hasPartialCredit = groups.wrong.some(q => q.reviewScore > 0);
+    const filters = [
+        ['all', 'Tất cả', groups.all.length],
+        ['correct', 'Câu đúng', groups.correct.length],
+        ['wrong', hasPartialCredit ? 'Chưa đúng hoàn toàn' : 'Câu sai', groups.wrong.length],
+        ['skipped', 'Chưa chọn', groups.skipped.length],
+    ];
 
     return (
         <div className="min-h-screen bg-[#f8fafc] py-10 px-6">
@@ -123,13 +130,14 @@ export default function ReviewExam() {
                                 <span className="text-gray-300">/</span>
                                 <span className="text-xs font-black text-gray-400 uppercase tracking-widest">Chi tiết bài làm</span>
                             </div>
-                            <h1 className="text-3xl font-black text-gray-900 leading-tight">{submission.examTitle}</h1>
+                            <h1 className="text-2xl font-bold text-gray-900 leading-tight">{submission.examTitle}</h1>
                             <p className="text-gray-500 font-medium mt-1">Học sinh: <span className="text-gray-900 font-bold">{submission.studentName}</span></p>
                         </div>
                         <div className="flex flex-wrap items-center gap-3">
-                            <div className="px-6 py-4 bg-emerald-50 border border-emerald-100 rounded text-center min-w-[120px]">
-                                <p className="text-[10px] font-black text-emerald-600 uppercase tracking-widest mb-1">Điểm số</p>
-                                <p className="text-3xl font-black text-emerald-700">{submission.score}</p>
+                            <WrongAnswersExport submission={submission} questions={groups.incorrect} />
+                            <div className="px-6 py-3 border border-gray-200 rounded text-center min-w-[110px]">
+                                <p className="text-xs text-gray-500">Điểm số</p>
+                                <p className="text-2xl font-bold text-gray-900">{submission.score}</p>
                             </div>
                         </div>
                     </div>
@@ -139,25 +147,14 @@ export default function ReviewExam() {
                     <OriginalPaper paper={submission.originalPaper} page={paperPage} onPage={setPaperPage}/>
                 </div>}
                 {/* Filters */}
-                <div className="flex items-center gap-3 mb-8 bg-white p-2 rounded border border-gray-100 sticky top-4 z-40">
-                    <button
-                        onClick={() => setFilter("all")}
-                        className={`flex-1 py-3 px-4 rounded font-black text-[11px] uppercase tracking-wider  ${filter === 'all' ? 'bg-blue-600 text-white  ' : 'text-gray-500 hover:bg-gray-50'}`}
-                    >
-                        Tất cả ({submission.examSnapshot.length})
-                    </button>
-                    <button
-                        onClick={() => setFilter("correct")}
-                        className={`flex-1 py-3 px-4 rounded font-black text-[11px] uppercase tracking-wider  ${filter === 'correct' ? 'bg-emerald-600 text-white  ' : 'text-gray-500 hover:bg-gray-50'}`}
-                    >
-                        Câu đúng ({groups.correct.length})
-                    </button>
-                    <button
-                        onClick={() => setFilter("incorrect")}
-                        className={`flex-1 py-3 px-4 rounded font-black text-[11px] uppercase tracking-wider  ${filter === 'incorrect' ? 'bg-red-600 text-white  ' : 'text-gray-500 hover:bg-gray-50'}`}
-                    >
-                        {hasPartialCredit ? 'Chưa đúng hoàn toàn' : 'Câu sai'} ({groups.incorrect.length})
-                    </button>
+                <div className="flex flex-wrap items-center gap-1 mb-6 bg-white p-1 rounded border border-gray-200 sticky top-4 z-40">
+                    {filters.map(([value, label, count]) => (
+                        <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
+                            className={`flex-1 py-2 px-3 border-0 rounded text-sm whitespace-nowrap ${filter === value ? 'bg-gray-100 text-gray-900 font-bold' : 'text-gray-500 hover:bg-gray-50'}`}
+                        >
+                            {label} ({count})
+                        </button>
+                    ))}
                 </div>
 
                 {/* Question List */}
@@ -176,35 +173,23 @@ export default function ReviewExam() {
                             const isEssay = qType === 'essay';
                             const isMulti = qType === 'multiple';
                             const result = question.reviewScore === null ? null : question.reviewScore === 1;
-                            // Border/bg by result (essay = neutral)
-                            const cardBorder = result === null
-                                ? 'border-gray-100'
-                                : result ? 'border-emerald-100 ' : 'border-red-100 ';
 
                             return (
-                                <div key={qIndex} className={`offscreen-skip bg-white rounded p-8  border  ${cardBorder}`}>
-                                                                    <div className="flex justify-between items-center gap-2 mb-3 pb-2 border-b border-gray-100">
+                                <div key={qIndex} className="offscreen-skip bg-white rounded p-6 border border-gray-200">
+                                    <div className="flex justify-between items-center gap-2 mb-3 pb-2 border-b border-gray-100">
                                         <div className="flex items-center gap-2">
-                                            <p className="text-[13px] font-bold text-gray-900">Câu&nbsp;{qIndex + 1}</p>
-                                            <span className={`text-[10px] font-black px-2 py-0.5 rounded ${typeInfo.color}`}>
-                                                {typeInfo.label}
-                                            </span>
+                                            <p className="text-sm font-bold text-gray-900">Câu&nbsp;{qIndex + 1}</p>
+                                            <span className="text-xs text-gray-500">{typeInfo.label}</span>
                                         </div>
-                                        <div className="shrink-0 flex items-center gap-2">
-                                            {result === null ? (
-                                                <div className="flex items-center gap-1.5 text-gray-500 font-black bg-gray-50 px-3 py-1.5 rounded text-[10px] uppercase tracking-wider border border-gray-200">
-                                                     {question.check ? 'Xác minh · không tính điểm' : 'Tự luận'}
-                                                </div>
-                                            ) : result ? (
-                                                <div className="flex items-center gap-1.5 text-emerald-600 font-black bg-emerald-50 px-3 py-1.5 rounded text-[10px] uppercase tracking-wider border border-emerald-100">
-                                                     Đúng
-                                                </div>
-                                            ) : (
-                                                <div className="flex items-center gap-1.5 text-red-600 font-black bg-red-50 px-3 py-1.5 rounded text-[10px] uppercase tracking-wider border border-red-100">
-                                                     {question.reviewScore > 0 ? 'Đúng một phần' : 'Sai'}
-                                                </div>
-                                            )}
-                                        </div>
+                                        <span className={`shrink-0 text-xs font-bold px-2 py-0.5 rounded border ${
+                                            result === null || question.skipped ? 'bg-gray-50 text-gray-500 border-gray-200'
+                                                : result ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                    : 'bg-red-50 text-red-700 border-red-200'
+                                        }`}>
+                                            {result === null ? (question.check ? 'Xác minh · không tính điểm' : 'Tự luận')
+                                                : question.skipped ? 'Chưa chọn'
+                                                    : result ? 'Đúng' : question.reviewScore > 0 ? 'Đúng một phần' : 'Sai'}
+                                        </span>
                                     </div>
 
                                     <div className="exam-text text-[15px] font-medium mb-4 overflow-x-auto">
@@ -229,7 +214,7 @@ export default function ReviewExam() {
                                     {/* ── SHORT ANSWER: typed answer next to the key ── */}
                                     {qType === 'short_answer' && (
                                         <div className="grid gap-3 sm:grid-cols-2">
-                                            <div className={`rounded p-4 border ${result ? 'bg-emerald-50 border-emerald-500 text-emerald-900' : 'bg-red-50 border-red-500 text-red-900'}`}>
+                                            <div className={`rounded p-4 border ${result ? 'bg-emerald-50 border-emerald-200' : question.skipped ? 'bg-white border-gray-200' : 'bg-red-50 border-red-200'}`}>
                                                 <p className="text-[10px] font-black uppercase tracking-wider mb-1 opacity-70">Câu trả lời của bạn</p>
                                                 <p className="exam-text text-sm font-bold break-words">
                                                     {formatShortAnswer(studentChoice, question.units) || <span className="italic font-normal opacity-70">(Không có câu trả lời)</span>}
@@ -255,10 +240,10 @@ export default function ReviewExam() {
                                                     const pick = Array.isArray(studentChoice) && Number.isInteger(studentChoice[ri]) ? studentChoice[ri] : null;
                                                     const ok = pick !== null && pick === Number(question.correctAnswer[ri]);
                                                     return (
-                                                        <div key={ri} className={`flex flex-wrap items-center gap-x-4 gap-y-1 p-3 rounded border ${ok ? 'bg-emerald-50 border-emerald-500 text-emerald-900' : 'bg-red-50 border-red-500 text-red-900'}`}>
+                                                        <div key={ri} className={`flex flex-wrap items-center gap-x-4 gap-y-1 p-3 rounded border ${ok ? 'bg-emerald-50 border-emerald-200' : pick === null ? 'bg-white border-gray-200' : 'bg-red-50 border-red-200'}`}>
                                                             <div className="exam-text text-sm flex-1 min-w-0"><RichTextRenderer content={row} mathDict={submission.mathDictionary} /></div>
                                                             <span className="text-sm font-bold flex items-center gap-1">
-                                                                {ok ? 'Đúng · ' : 'Sai · '}
+                                                                {ok ? 'Đúng · ' : pick === null ? '' : 'Sai · '}
                                                                 {pick !== null ? question.choices[pick] : <i className="font-normal opacity-70">Chưa chọn</i>}
                                                             </span>
                                                             {!ok && <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5">Đáp án: {key[ri]}</span>}
@@ -307,32 +292,31 @@ export default function ReviewExam() {
                                                         : oIndex === question.correctAnswer;
                                                 }
 
-                                                let cardClass = "bg-gray-50 border-gray-100 text-gray-600";
-                                                let circleClass = "border-gray-300 text-gray-400 bg-white";
+                                                let cardClass = "bg-white border-gray-200 text-gray-700";
+                                                let circleClass = "border-gray-300 text-gray-500 bg-white";
 
                                                 if (isMultiTF) {
                                                     if (isAnswered && isCorrectOpt) {
-                                                        cardClass = "bg-emerald-50 border-emerald-500 text-emerald-900 font-bold ring-1 ring-emerald-500  ";
+                                                        cardClass = "bg-emerald-50 border-emerald-200 text-gray-900";
                                                         circleClass = "review-answer-correct";
                                                     } else if (isAnswered && !isCorrectOpt) {
-                                                        cardClass = "bg-red-50 border-red-500 text-red-900 font-bold ring-1 ring-red-500  ";
-                                                        circleClass = "bg-red-500 border-red-500 text-white";
+                                                        cardClass = "bg-red-50 border-red-200 text-gray-900";
+                                                        circleClass = "bg-red-100 border-red-300 text-red-700";
                                                     } else {
-                                                        cardClass = "bg-orange-50 border-orange-200 text-orange-900";
-                                                        circleClass = "bg-orange-100 border-orange-200 text-orange-700";
+                                                        circleClass = "bg-gray-50 border-gray-200 text-gray-500";
                                                     }
                                                 } else {
                                                     if (isCorrectOpt) {
-                                                        cardClass = "bg-emerald-50 border-emerald-500 text-emerald-900 font-bold ring-1 ring-emerald-500  ";
+                                                        cardClass = "bg-emerald-50 border-emerald-200 text-gray-900";
                                                         circleClass = "review-answer-correct";
                                                     } else if (isAnswered) {
-                                                        cardClass = "bg-red-50 border-red-500 text-red-900 font-bold ring-1 ring-red-500  ";
-                                                        circleClass = "bg-red-500 border-red-500 text-white";
+                                                        cardClass = "bg-red-50 border-red-200 text-gray-900";
+                                                        circleClass = "bg-red-100 border-red-300 text-red-700";
                                                     }
                                                 }
 
                                                 return (
-                                                    <div key={oIndex} className={`flex items-center gap-4 p-4 rounded border  ${cardClass}`}>
+                                                    <div key={oIndex} className={`flex items-center gap-3 px-4 py-3 rounded border ${cardClass}`}>
                                                         {isMultiTF ? (
                                                             <div className="shrink-0 flex items-center gap-2">
                                                                 <span className="text-xs font-black mr-1 uppercase">Ý {oIndex + 1}</span>
@@ -344,43 +328,33 @@ export default function ReviewExam() {
                                                                 </div>
                                                             </div>
                                                         ) : (
-                                                            <div className={`option-badge shrink-0 w-8 h-8 flex items-center justify-center ${isMulti ? 'rounded' : 'rounded-full'} border text-xs font-black  ${circleClass}`}>
+                                                            <div className={`option-badge shrink-0 w-8 h-8 flex items-center justify-center ${isMulti ? 'rounded-xs' : 'rounded-full'} border text-xs font-bold ${circleClass}`}>
                                                                 {String.fromCharCode(65 + oIndex)}
                                                             </div>
                                                         )}
                                                         <div className="exam-text text-[15px] font-medium flex-1 overflow-x-auto">
                                                             <RichTextRenderer content={option} mathDict={submission.mathDictionary} />
                                                         </div>
-                                                        {(!isMultiTF && isCorrectOpt && isAnswered) && (
-                                                            <span className="ml-auto flex items-center gap-1 text-emerald-600 text-[9px] font-black uppercase tracking-tighter">
-                                                                 Chính xác
-                                                            </span>
-                                                        )}
-                                                        {(!isMultiTF && !isCorrectOpt && isAnswered) && (
-                                                            <span className="ml-auto flex items-center gap-1 text-red-600 text-[9px] font-black uppercase tracking-tighter">
-                                                                 Bạn đã chọn
-                                                            </span>
-                                                        )}
-                                                        {(!isMultiTF && isCorrectOpt && !isAnswered) && (
-                                                            <span className="ml-auto flex items-center gap-1 text-emerald-600 text-[9px] font-black uppercase tracking-tighter">
-                                                                 Đáp án đúng
+                                                        {!isMultiTF && (isCorrectOpt || isAnswered) && (
+                                                            <span className={`ml-auto shrink-0 text-xs ${isCorrectOpt ? 'text-emerald-700' : 'text-red-700'}`}>
+                                                                {!isAnswered ? 'Đáp án đúng' : isCorrectOpt ? 'Bạn chọn · Đúng' : 'Bạn chọn · Sai'}
                                                             </span>
                                                         )}
                                                         {(isMultiTF && isAnswered && isCorrectOpt) && (
-                                                            <span className="ml-auto flex items-center gap-1 text-emerald-600 text-[9px] font-black uppercase tracking-tighter">
+                                                            <span className="ml-auto flex items-center gap-1 text-emerald-700 text-xs">
                                                                  Chính xác
                                                             </span>
                                                         )}
                                                         {(isMultiTF && isAnswered && !isCorrectOpt) && (
                                                             <div className="ml-auto flex flex-col items-end gap-0.5">
-                                                                <span className="flex items-center gap-1 text-red-600 text-[9px] font-black uppercase tracking-tighter">
+                                                                <span className="flex items-center gap-1 text-red-700 text-xs">
                                                                      Sai
                                                                 </span>
-                                                                <span className="text-[8px] text-gray-500 uppercase font-bold">Đáp án: {question.correctAnswer[oIndex] ? 'ĐÚNG' : 'SAI'}</span>
+                                                                <span className="text-xs text-gray-500">Đáp án: {question.correctAnswer[oIndex] ? 'ĐÚNG' : 'SAI'}</span>
                                                             </div>
                                                         )}
                                                         {(isMultiTF && !isAnswered) && (
-                                                            <span className="ml-auto flex items-center gap-1 text-gray-400 text-[9px] font-black uppercase tracking-tighter">
+                                                            <span className="ml-auto flex items-center gap-1 text-gray-500 text-xs">
                                                                 Đáp án: {question.correctAnswer[oIndex] ? 'ĐÚNG' : 'SAI'}
                                                             </span>
                                                         )}

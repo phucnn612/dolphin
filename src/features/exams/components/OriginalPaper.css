@@ -9,7 +9,7 @@
 .original-sheet { background: white; overflow: auto; width: clamp(270px,27vw,390px); border-left: 1px solid #cbd5e1; }
 /* Round means pick one, square means pick several. */
 .paper-choices button { border-radius: 999px; }
-.paper-choices button.choice-multiple { border-radius: 4px; }
+.paper-choices button.choice-multiple { border-radius: 2px; }
 .paper-choices button[aria-pressed=true] { color: white; background: #1d4ed8; border-color: #1d4ed8; }
 .paper-choices div { display: flex; align-items: center; gap: 5px; }
 @media(max-width: 800px) {

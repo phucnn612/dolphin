@@ -10,6 +10,7 @@ import {
   getDocs,
 } from "firebase/firestore";
 import { useAuth } from "@/features/auth/hooks/useAuth";
+import { formatCount } from '../utils/formatCount';
 
 export default function RecalculateScores() {
   const { currentUser } = useAuth();
@@ -308,7 +309,7 @@ export default function RecalculateScores() {
                             {r.oldScore}
                           </p>
                           <p className="text-[8px] text-red-400">
-                            {typeof r.oldCorrect === 'number' ? r.oldCorrect.toFixed(1) : r.oldCorrect}/{r.totalQuestions} câu
+                            {formatCount(r.oldCorrect)}/{r.totalQuestions} câu
                           </p>
                         </div>
                         {/* Arrow */}
@@ -322,7 +323,7 @@ export default function RecalculateScores() {
                             {r.newScore}
                           </p>
                           <p className="text-[8px] text-emerald-400">
-                            {typeof r.newCorrect === 'number' ? r.newCorrect.toFixed(1) : r.newCorrect}/{r.totalQuestions} câu
+                            {formatCount(r.newCorrect)}/{r.totalQuestions} câu
                           </p>
                         </div>
                       </div>

@@ -23,11 +23,11 @@ function QuestionGrid({ questions, userAnswers, flagged, flow, page, onPick }) {
               answered
                 ? "bg-blue-600 text-white border-blue-700"
                 : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-            } ${marked ? "ring-2 ring-orange-400 ring-offset-1" : ""}`}
+            }`}
           >
             {String(idx + 1).padStart(2, "0")}
             {marked && (
-              <sup aria-label="Đã đặt cờ">*</sup>
+              <span className="flag-corner" role="img" aria-label="Đã đặt cờ" />
             )}
           </button>
         );

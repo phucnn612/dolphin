@@ -3,16 +3,32 @@ import JSZip from 'jszip';
 import {answerText, plain} from '../utils/examStudio.js';
 // XML 1.0 cannot represent these control bytes.
 // eslint-disable-next-line no-control-regex
-const esc=s=>String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-const ns='http://schemas.openxmlformats.org/';
+export const esc=s=>String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+export const ns='http://schemas.openxmlformats.org/';
 const office=ns+'officeDocument/2006/relationships';
-const rels=items=>'<Relationships xmlns="'+ns+'package/2006/relationships">'+items.map(([type,path],i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+office+'/'+type+'" Target="'+path+'"/>').join('')+'</Relationships>';
-function container(parts){
+export const rels=items=>'<Relationships xmlns="'+ns+'package/2006/relationships">'+items.map(([type,path],i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+office+'/'+type+'" Target="'+path+'"/>').join('')+'</Relationships>';
+export function container(parts){
   const zip=new JSZip();
   zip.file('_rels/.rels',rels([['officeDocument',parts[0][0]]]));
   zip.file('[Content_Types].xml','<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>'+parts.map(([path,type])=>'<Override PartName="/'+path+'" ContentType="application/vnd.openxmlformats-officedocument.'+type+'+xml"/>').join('')+'</Types>');
   return zip;
 }
+/** Embeds a data: picture in a Word package and returns the run that shows it. */
+export async function pictureRun(zip,pictures,data){
+  if(!/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(data))throw Error('Cần thay ảnh không đọc được trước khi xuất Word.');
+  const bmp=await createImageBitmap(await (await fetch(data)).blob());
+  const canvas=document.createElement('canvas');
+  const scale=Math.min(1,1600/bmp.width,1800/bmp.height);
+  canvas.width=Math.max(1,bmp.width*scale);canvas.height=Math.max(1,bmp.height*scale);
+  canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height);bmp.close();
+  const id=pictures.length+1,path='media/i'+id+'.png';
+  pictures.push(['image',path]);
+  zip.file('word/'+path,canvas.toDataURL().split(',')[1],{base64:true});
+  const factor=Math.min(9525,5200000/canvas.width,7000000/canvas.height);
+  const size='cx="'+Math.round(canvas.width*factor)+'" cy="'+Math.round(canvas.height*factor)+'"';
+  return '<w:r><w:drawing><wp:inline><wp:extent '+size+'/><wp:docPr id="'+id+'" name="Hình '+id+'"/><a:graphic><a:graphicData uri="'+ns+'drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="image"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId'+id+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext '+size+'/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+}
+export const documentXml=body=>'<w:document xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:w="'+ns+'wordprocessingml/2006/main" xmlns:r="'+office+'" xmlns:wp="'+ns+'drawingml/2006/wordprocessingDrawing" xmlns:a="'+ns+'drawingml/2006/main" xmlns:pic="'+ns+'drawingml/2006/picture"><w:body>'+body+'</w:body></w:document>';
 export function spreadsheet(rows){
   const zip=container([['xl/workbook.xml','spreadsheetml.sheet.main'],['xl/worksheets/sheet1.xml','spreadsheetml.worksheet']]);
   const sheet=ns+'spreadsheetml/2006/main';
@@ -47,19 +63,7 @@ export async function docx(rows,title){
         runs+=plain(part).split('\n').map(s=>'<w:r><w:t xml:space="preserve">'+esc(s)+'</w:t></w:r>').join('<w:r><w:br/></w:r>');
         continue;
       }
-      const data=part.slice(5,-1).trim();
-      if(!/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(data))throw Error('Cần thay ảnh không đọc được trước khi xuất Word.');
-      const bmp=await createImageBitmap(await (await fetch(data)).blob());
-      const canvas=document.createElement('canvas');
-      const scale=Math.min(1,1600/bmp.width,1800/bmp.height);
-      canvas.width=Math.max(1,bmp.width*scale);canvas.height=Math.max(1,bmp.height*scale);
-      canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height);bmp.close();
-      const id=pictures.length+1,path='media/i'+id+'.png';
-      pictures.push(['image',path]);
-      zip.file('word/'+path,canvas.toDataURL().split(',')[1],{base64:true});
-      const factor=Math.min(9525,5200000/canvas.width,7000000/canvas.height);
-      const size='cx="'+Math.round(canvas.width*factor)+'" cy="'+Math.round(canvas.height*factor)+'"';
-      runs+='<w:r><w:drawing><wp:inline><wp:extent '+size+'/><wp:docPr id="'+id+'" name="Hình '+id+'"/><a:graphic><a:graphicData uri="'+ns+'drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+id+'" name="image"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId'+id+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext '+size+'/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+      runs+=await pictureRun(zip,pictures,part.slice(5,-1).trim());
     }
     paragraphs.push('<w:p>'+runs+'</w:p>');
   }
@@ -74,7 +78,7 @@ export async function docx(rows,title){
     if(q.type==='short_answer'||q.type==='essay')await paragraph('........................................................');
   }
   zip.file('word/_rels/document.xml.rels',rels(pictures));
-  zip.file('word/document.xml','<w:document xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:w="'+ns+'wordprocessingml/2006/main" xmlns:r="'+office+'" xmlns:wp="'+ns+'drawingml/2006/wordprocessingDrawing" xmlns:a="'+ns+'drawingml/2006/main" xmlns:pic="'+ns+'drawingml/2006/picture"><w:body>'+paragraphs.join('')+'<w:sectPr/></w:body></w:document>');
+  zip.file('word/document.xml',documentXml(paragraphs.join('')+'<w:sectPr/>'));
   return zip.generateAsync({type:'uint8array',compression:'DEFLATE'});
 }
 export async function exportCodes(sets,title){

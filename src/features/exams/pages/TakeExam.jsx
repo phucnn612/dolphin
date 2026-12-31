@@ -981,7 +981,8 @@ export default function TakeExam() {
                 Chưa trả lời ({totalQ - answeredCount})
               </div>
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                * Đánh cờ ({flaggedQuestions.size})
+                <span className="relative w-4 h-4 rounded-xs border border-gray-300" aria-hidden="true"><span className="flag-corner" /></span>
+                Đánh cờ ({flaggedQuestions.size})
               </div>
             </div>
 
@@ -1034,7 +1035,8 @@ export default function TakeExam() {
                 Chưa trả lời ({totalQ - answeredCount})
               </div>
               <div className="flex items-center gap-2 text-xs text-gray-500">
-                * Đánh cờ ({flaggedQuestions.size})
+                <span className="relative w-4 h-4 rounded-xs border border-gray-300" aria-hidden="true"><span className="flag-corner" /></span>
+                Đánh cờ ({flaggedQuestions.size})
               </div>
             </div>
 

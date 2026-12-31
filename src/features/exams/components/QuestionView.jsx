@@ -210,10 +210,10 @@ function QuestionView({question,qi,exam,answer,userAnswers,paper,setPaperPage,fo
                       </label>
                   </div>
               ) : isMulti ? (
-                <span className={`option-badge shrink-0 w-7 h-7 rounded flex items-center justify-center text-xs font-bold border-2  ${
-                  selected ? "border-purple-500 bg-purple-600 text-white" : "border-gray-300 text-gray-500 bg-white"
+                <span className={`option-badge shrink-0 w-7 h-7 rounded-xs flex items-center justify-center text-xs font-bold border-2  ${
+                  selected ? "border-purple-600 bg-purple-600 text-white" : "border-gray-300 text-gray-500 bg-white"
                 }`}>
-                  {selected ? '✓' : String.fromCharCode(65 + oi)}
+                  {selected ? <span className="tick-mark" aria-hidden="true" /> : String.fromCharCode(65 + oi)}
                 </span>
               ) : (
                 <span className={`option-badge shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2  ${

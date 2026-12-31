@@ -17,6 +17,7 @@ import { collection, query, where, getDocsFromServer, deleteDoc, doc, getDocFrom
 
 import TeacherSidebar from '../components/TeacherSidebar';
 import AccountMenu from '@/shared/components/AccountMenu';
+import { formatCount } from '../utils/formatCount';
 
 const getAttemptNumber = (sub, allSubs) => {
     if (sub.attemptNumber !== undefined) return sub.attemptNumber;
@@ -136,7 +137,7 @@ export default function ExamSubmissions() {
                 `"${String(sub.studentName || '').replace(/"/g, '""')}"`,
                 getAttemptNumber(sub, submissions),
                 sub.score,
-                sub.correctCount,
+                formatCount(sub.correctCount),
                 sub.totalQuestions
             ];
 
@@ -250,7 +251,7 @@ export default function ExamSubmissions() {
                                         </span>
                                     </td>
                                     <td data-label="Câu đúng" className="p-4 text-gray-600 font-medium">
-                                        {sub.correctCount} / {sub.totalQuestions}
+                                        {formatCount(sub.correctCount)} / {sub.totalQuestions}
                                     </td>
                                     {exam?.verifyUnderstanding && <td data-label="Xác minh" className="p-4"><CheckSummary key={sub.keyVersion ?? 0} submissionId={sub.id}/></td>}
                                     {securityLevel(exam) === 'strict' && (

@@ -212,6 +212,8 @@ export function scoreQuestion(q, ans) {
   return ans != null && ans !== '' && Number(ans) === Number(q.correctAnswer) ? 1 : 0;
 }
 
+const round2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+
 /** Score out of 10 for already-validated questions. */
 export function scoreAnswers(questions, answers = {}) {
   let correct = 0, gradable = 0, earned = 0;
@@ -221,10 +223,14 @@ export function scoreAnswers(questions, answers = {}) {
     const points = scoreQuestion(q, answers[i]);
     if (points === null) return;
     gradable++;
-    correct += points;
-    earned += points * (q.points ?? 0);
+    // Partial credit is rounded to 2 decimals, question by question. Full credit is not, so a
+    // paper answered completely still adds up to 10 when points are thirds.
+    const partial = points > 0 && points < 1;
+    correct += partial ? round2(points) : points;
+    const share = points * (q.points ?? 0);
+    earned += partial ? round2(share) : share;
   });
-  return { score: gradable ? Number((weighted ? earned : correct / gradable * 10).toFixed(2)) : 0, correct, gradable };
+  return { score: gradable ? round2(weighted ? earned : correct / gradable * 10) : 0, correct: round2(correct), gradable };
 }
 
 /** A copy of `q` with options (and dropdown choices) reordered; the answer key follows them. `shuffle` returns a permuted copy. */
