@@ -1,5 +1,5 @@
 import { monitored, startIndex, nextIndex, answersToSave, examForStudent, pageCount, revealedChecks } from './strictDelivery.js';
-import { mediaService, attachMedia, sweepMedia } from './examMedia.js';
+import { mediaService, attachMedia, sweepMedia, releaseMedia } from './examMedia.js';
 import { documentService } from './documentService.js';
 import { sharedExams } from './sharedExams.js';
 import { rosterResolver } from './roster.js';
@@ -457,6 +457,7 @@ export function createExamService(db, now = Date.now) {
         const r = ref('exams', examId), exam = requireDoc(await tx.get(r)); owner(exam, uid);
         tx.update(r, { archived: true });
       });
+      await releaseMedia(db, examId, now).catch(() => {}); // best effort, the exam is gone already
       return { deleted: true };
     },
     async updateExamSettings(uid, { examId, settings }) {

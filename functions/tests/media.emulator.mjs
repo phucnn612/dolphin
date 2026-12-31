@@ -31,5 +31,14 @@ await sweepMedia(db,()=>Date.now()+86400000*2);
 assert.equal((await orphan.get()).exists,false);
 assert.equal((await orphan.collection('parts').get()).size,0);
 assert.equal((await get(teacher)).data,data);
+await service.deleteExam(teacher,{examId});
+assert.equal((await get(teacher)).data,data,'a taken exam keeps its pictures');
+const unused=await service.storeExamImage(teacher,{data});
+const draft=await service.publishExam(teacher,{title:'Untaken',duration:10,attemptLimit:1,reviewSettings:{mode:'never'},examFlow:{mode:'all'},
+    questions:[{type:'single',content:'[IMG: '+unused.url+']',options:['A','B'],correctAnswer:1}]});
+await service.deleteExam(teacher,{examId:draft.examId});
+const gone=db.collection('examMedia').doc(unused.url.split('/').pop());
+assert.equal((await gone.get()).exists,false);
+assert.equal((await gone.collection('parts').get()).size,0);
 console.log('PASS private media on Firestore emulator');
 await db.terminate();

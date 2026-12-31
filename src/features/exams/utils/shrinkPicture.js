@@ -13,8 +13,10 @@ export async function shrinkPicture(data) {
     context.imageSmoothingQuality = 'high';
     context.drawImage(picture, 0, 0, canvas.width, canvas.height);
     picture.close();
+    // Quality 1 keeps every pixel. Screenshots and drawings are often as small that way, and sharper.
     // A browser that cannot write WebP answers with a PNG, which is fine too.
-    const smaller = canvas.toDataURL('image/webp', .9);
+    const exact = canvas.toDataURL('image/webp', 1), close = canvas.toDataURL('image/webp', .9);
+    const smaller = exact.length <= close.length * 1.25 ? exact : close;
     return smaller.length < data.length * .9 ? smaller : data;
   } catch { return data; } finally { canvas.width = canvas.height = 0; }
 }

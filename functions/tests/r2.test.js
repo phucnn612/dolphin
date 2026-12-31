@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { signedLink, r2Store } from '../r2.js';
 import { documentService, DOCUMENT_LIMITS } from '../documentService.js';
 import { memoryDb } from './memoryDb.js';
-import { mediaService, attachMedia, sweepMedia } from '../examMedia.js';
+import { mediaService, attachMedia, sweepMedia, releaseMedia } from '../examMedia.js';
 
 test('links are signed as in the example Amazon publishes', () => {
   const url = signedLink({
@@ -173,4 +173,17 @@ test('several pictures are linked at once; only an unmonitored exam lets the bro
   assert.deepEqual((await ask('s', 'other')).links, {});
   await assert.rejects(media.getExamImages('s', { imageIds: [] }), { code: 'invalid-argument' });
   await assert.rejects(media.getExamImages('s', { imageIds: Array(41).fill(key(1)) }), { code: 'invalid-argument' });
+});
+
+test('removing an exam nobody took frees its pictures; one that was taken keeps them', async () => {
+  const key = n => String(n).padStart(20, 'q');
+  for (const taken of ['', 'attempts/a', 'submissions/a']) {
+    const { files, store } = bucket();
+    const { db, rows } = memoryDb({ 'documentStats/files': { length: 5 * 31 + 7 }, ['examMedia/' + key(99)]: { teacherId: 't', examId: 'other', bytes: 7, type: 'image/png', expiresAt: null },
+      ...Object.fromEntries(Array.from({ length: 31 }, (_, n) => ['examMedia/' + key(n), { teacherId: 't', examId: 'e', bytes: 5, type: 'image/png', expiresAt: null }])), ...(taken && { [taken]: { examId: 'e' } }) });
+    for (const n of [...Array(31).keys(), 99]) await store.putImage(key(n), Buffer.from('x'), 'image/png');
+    await releaseMedia(db, 'e', () => 5000, store);
+    assert.deepEqual([files.size, rows.get('documentStats/files').length], taken ? [32, 162] : [1, 7], taken || 'not taken');
+    assert.ok(rows.has('examMedia/' + key(99)));
+  }
 });

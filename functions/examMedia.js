@@ -110,6 +110,19 @@ export async function sweepMedia(db, now, files=r2Store()) {
   await Promise.all(pictures.map(key=>files.removeImage(key)));
 }
 
+// Give up the pictures of a removed exam that nobody took. Its students would still need them for review.
+// The exam is archived first, so no attempt can start after this looks; a failure is made up for by later sweeps.
+export async function releaseMedia(db, examId, now, files=r2Store()) {
+  const taken=await Promise.all(['attempts','submissions'].map(name=>db.collection(name).where('examId','==',examId).limit(1).get()));
+  if(taken.some(found=>found.docs.length)) return;
+  const {docs}=await db.collection('examMedia').where('examId','==',examId).get();
+  if(!docs.length) return;
+  const batch=db.batch();
+  for(const doc of docs) batch.update(doc.ref,{examId:null,expiresAt:new Date(now()-1)});
+  await batch.commit();
+  for(let swept=0;swept<docs.length;swept+=25) await sweepMedia(db,now,files);
+}
+
 // Attach once, in the same atomic commit as the exam. An uploaded image ID
 // from another teacher or a previous publication is never transferable.
 export async function attachMedia(db,batch,uid,examId,questions,paper,now) {
