@@ -24,7 +24,23 @@ const call = name => async input => {
   return body;
 };
 export const storeExamImage = call('storeExamImage');
-export const getExamImage = call('getExamImage');
+const askExamImage = call('getExamImage');
+/** The picture as a data URL. It comes straight from the file store; a network that blocks it gets it through the server. */
+export async function getExamImage(input) {
+  const { url, data } = await askExamImage({ ...input, link: true });
+  if (!url) return { data };
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!response.ok) throw new Error(`Image: ${response.status}`);
+    const blob = await response.blob();
+    return { data: await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    }) };
+  } catch { return askExamImage(input); }
+}
 export const publishExam = call('publishExam');
 export const getExamInfo = call('getExamInfo');
 export const startAttempt = call('startAttempt');
@@ -33,6 +49,8 @@ export const submitAttempt = call('submitAttempt');
 export const finishExpiredAttempts = call('finishExpiredAttempts');
 export const getReview = call('getReview');
 export const deleteExam = call('deleteExam');
+export const listExams = call('listExams');
+export const findUser = call('findUser');
 export const updateExamSettings = call('updateExamSettings');
 export const manageKeys = call('manageKeys');
 export const recalculateSubmission = call('recalculateSubmission');

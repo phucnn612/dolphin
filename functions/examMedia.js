@@ -1,11 +1,16 @@
 import { monitored, examForStudent } from './strictDelivery.js';
+import { FieldValue } from 'firebase-admin/firestore';
+import { r2Store, R2_TOTAL } from './r2.js';
 import { fail, id, publicQuestions, reviewAllowed } from './policy.js';
 
 const urlPrefix='https://dolphin.invalid/media/';
 const assetPattern=/https:\/\/dolphin\.invalid\/media\/([a-zA-Z0-9]{20})/g;
 const chunkSize=700000;
 
-export function mediaService(db,now,stateId) {
+// Pictures in R2 share one total with the documents there.
+const filesTotal=db=>db.collection('documentStats').doc('files');
+
+export function mediaService(db,now,stateId,files=r2Store()) {
   const get=async (col,key)=>(await db.collection(col).doc(id(key)).get()).data();
   return {
     async storeExamImage(uid,{data}) {
@@ -15,14 +20,25 @@ export function mediaService(db,now,stateId) {
         !/^data:image\/(?:jpeg|jpg|png|gif|webp);base64,[A-Za-z0-9+/]+=*$/.test(data))
         fail('invalid-argument','Ảnh không hợp lệ hoặc quá 3 MB.');
       const doc=db.collection('examMedia').doc(), batch=db.batch();
-      const chunks=Math.ceil(data.length/chunkSize);
       const expiresAt=new Date(now()+86400000);
+      if(files){
+        const type=data.slice(5,data.indexOf(';')).replace('jpg','jpeg'), bytes=Buffer.from(data.slice(data.indexOf(',')+1),'base64');
+        const used=(await filesTotal(db).get()).data()?.length||0;
+        if(used+bytes.length>R2_TOTAL) fail('resource-exhausted','Kho ảnh đã đầy. Cần xóa bớt tài liệu cũ.');
+        // The record goes first: if the picture then fails to arrive, the sweep clears both.
+        batch.set(doc,{teacherId:uid,bytes:bytes.length,type,expiresAt});
+        batch.set(filesTotal(db),{length:FieldValue.increment(bytes.length)},{merge:true});
+        await batch.commit();
+        await files.putImage(doc.id,bytes,type);
+        return {url:urlPrefix+doc.id};
+      }
+      const chunks=Math.ceil(data.length/chunkSize);
       batch.set(doc,{teacherId:uid,chunks,expiresAt});
       for(let i=0;i<chunks;i++) batch.set(doc.collection('parts').doc(String(i)),{data:data.slice(i*chunkSize,(i+1)*chunkSize)});
       await batch.commit();
       return {url:urlPrefix+doc.id};
     },
-    async getExamImage(uid,{imageId,pageId}) {
+    async getExamImage(uid,{imageId,pageId,link}) {
       const doc=db.collection('examMedia').doc(id(imageId));
       const asset=(await doc.get()).data();
       const deny=()=>fail('permission-denied','Không có quyền xem ảnh này.');
@@ -43,6 +59,14 @@ export function mediaService(db,now,stateId) {
           if (!JSON.stringify([current.questions, current.mathDictionary, current.originalPaper]).includes(urlPrefix + imageId)) deny();
         }
       }
+      if(asset.bytes){
+        if(!files) fail('unavailable','Kho ảnh đang tạm ngưng. Vui lòng thử lại sau.');
+        if(link===true) return {url:files.imageLink(doc.id)};
+        // Pages opened before R2, and networks that block it, get the picture through this server.
+        const bytes=await files.getImage(doc.id);
+        if(!bytes) fail('not-found','Thiếu dữ liệu ảnh.');
+        return {data:`data:${asset.type};base64,${bytes.toString('base64')}`};
+      }
       const parts=await Promise.all(Array.from({length:asset.chunks},(_,i)=>doc.collection('parts').doc(String(i)).get()));
       if(parts.some(p=>!p.exists)) fail('not-found','Thiếu dữ liệu ảnh.');
       return {data:parts.map(p=>p.data().data).join('')};
@@ -52,18 +76,23 @@ export function mediaService(db,now,stateId) {
 
 // Discard abandoned uploads in bounded batches. An attachment that won the
 // race with cleanup is protected by the update-time precondition.
-export async function sweepMedia(db, now) {
+export async function sweepMedia(db, now, files=r2Store()) {
   const stale=await db.collection('examMedia').where('expiresAt','>',new Date(0))
     .where('expiresAt','<',new Date(now())).limit(25).get();
   if(stale.empty) return;
-  const batch=db.batch();
+  const batch=db.batch(), pictures=[];
+  let freed=0;
   for(const doc of stale.docs){
-    const {chunks,examId}=doc.data();
-    if(examId) continue;
+    const {chunks=0,bytes,examId}=doc.data();
+    if(examId || (bytes && !files)) continue;
+    if(bytes){ pictures.push(doc.id); freed+=bytes; }
     batch.delete(doc.ref,{lastUpdateTime:doc.updateTime});
     for(let i=0;i<chunks;i++) batch.delete(doc.ref.collection('parts').doc(String(i)));
   }
+  if(freed) batch.set(filesTotal(db),{length:FieldValue.increment(-freed)},{merge:true});
   await batch.commit();
+  // Only after the records are gone: a picture attached meanwhile fails the commit and stays.
+  await Promise.all(pictures.map(key=>files.removeImage(key)));
 }
 
 // Attach once, in the same atomic commit as the exam. An uploaded image ID

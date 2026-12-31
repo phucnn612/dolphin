@@ -1,9 +1,12 @@
-// Cloudflare R2 keeps the PDFs of the "Tài liệu" shelf. The browser sends and reads a file directly
-// with short-lived signed links, so no file passes through Vercel or uses Firestore's free quota.
+// Cloudflare R2 keeps the PDFs of the "Tài liệu" shelf and the pictures of exams. The browser reads
+// them directly with short-lived signed links, so they do not use Firestore's free quota.
 // The bucket stays private: without a link signed here nothing in it can be read.
 import { createHash, createHmac } from 'node:crypto';
 
 const LINK_SECONDS = 300;
+const IMAGE_LINK_SECONDS = 60; // fetched at once; a passed-on link to an exam picture dies quickly
+/** Everything the web keeps in R2, in bytes: 9 GB, because R2 charges for what goes over its free 10 GB. */
+export const R2_TOTAL = 9e9;
 const hex = text => createHash('sha256').update(text).digest('hex');
 const hmac = (key, text) => createHmac('sha256', key).update(text).digest();
 const escape = text => encodeURIComponent(text).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
@@ -24,7 +27,7 @@ export function signedLink({ method = 'GET', host, path, headers = {}, query = {
   return `https://${host}${path}?${search}&X-Amz-Signature=${signature}`;
 }
 
-/** The file store, or null while R2 is not set up: the shelf then keeps its files in Firestore. */
+/** The file store, or null while R2 is not set up: files and pictures are then kept in Firestore. */
 export function r2Store(env = process.env, request = fetch) {
   const { R2_ACCOUNT_ID: account, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey, R2_BUCKET: bucket } = env;
   if (!account || !accessKeyId || !secretAccessKey || !bucket) return null;
@@ -32,9 +35,10 @@ export function r2Store(env = process.env, request = fetch) {
   // An upload lands under "uploading/", which the bucket empties by itself after a day; only a
   // checked file moves to "documents/". A link used late can therefore never change a published file.
   const waiting = key => `/${bucket}/uploading/${key}`, kept = key => `/${bucket}/documents/${key}`;
+  const picture = key => `/${bucket}/images/${key}`;
   const link = (method, path, more) => signedLink({ method, host, path, accessKeyId, secretAccessKey, ...more });
-  const send = async (method, path, headers = {}) => {
-    const response = await request(link(method, path, { headers }), { method, headers });
+  const send = async (method, path, headers = {}, content) => {
+    const response = await request(link(method, path, { headers }), { method, headers, body: content });
     const body = await response.text();
     // A copy may fail after its 200 status was sent; the body then holds the error.
     if (response.status !== 404 && (!response.ok || body.includes('<Error>'))) throw new Error(`R2 ${method} failed: ${response.status}`);
@@ -54,5 +58,14 @@ export function r2Store(env = process.env, request = fetch) {
       return true;
     },
     async remove(key) { await Promise.all([send('DELETE', kept(key)), send('DELETE', waiting(key))]); },
+    putImage: (key, bytes, type) => send('PUT', picture(key), { 'content-type': type }, bytes),
+    imageLink: key => link('GET', picture(key), { expires: IMAGE_LINK_SECONDS, query: { 'response-cache-control': 'no-store' } }),
+    async getImage(key) {
+      const response = await request(link('GET', picture(key)), { method: 'GET' });
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`R2 GET failed: ${response.status}`);
+      return Buffer.from(await response.arrayBuffer());
+    },
+    removeImage: key => send('DELETE', picture(key)),
   };
 }

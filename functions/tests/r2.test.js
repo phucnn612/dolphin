@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { signedLink, r2Store } from '../r2.js';
 import { documentService, DOCUMENT_LIMITS } from '../documentService.js';
 import { memoryDb } from './memoryDb.js';
+import { mediaService, attachMedia, sweepMedia } from '../examMedia.js';
 
 test('links are signed as in the example Amazon publishes', () => {
   const url = signedLink({
@@ -16,11 +17,12 @@ const env = { R2_ACCOUNT_ID: 'acc', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY:
 /** A bucket in memory that understands the few requests the store makes. */
 function bucket() {
   const files = new Map();
-  const request = async (url, { method, headers }) => {
+  const request = async (url, { method, headers, body }) => {
     const path = new URL(url).pathname;
     if (method === 'DELETE') { files.delete(path); return new Response(null, { status: 204 }); }
-    if (method === 'PUT') { files.set(path, files.get(headers['x-amz-copy-source'])); return new Response('<CopyObjectResult/>'); }
+    if (method === 'PUT') { files.set(path, body ?? files.get(headers['x-amz-copy-source'])); return new Response('<CopyObjectResult/>'); }
     const file = files.get(path);
+    if (path.includes('/images/') && file) return new Response(file);
     return file === undefined ? new Response('', { status: 404 })
       : new Response(file.slice(0, 5), { status: 206, headers: { etag: '"e"', 'content-range': `bytes 0-4/${file.length}` } });
   };
@@ -93,4 +95,39 @@ test('abandoned uploads are cleared; old pages and a server without R2 still use
   assert.ok((await api.createDocument('b', before)).chunkSize);
   assert.deepEqual([files.size, rows.get('documentStats/files').length], [0, 0]);
   assert.ok((await old.createDocument('b', { ...info, bytes })).chunkSize);
+});
+
+test('exam pictures go to R2, are read by a one-minute link or through the server, and count as used space', async () => {
+  const { db, rows } = memoryDb({ 'users/t': { role: 'teacher' }, 'users/s': { role: 'student' } });
+  const { files, store } = bucket();
+  const media = mediaService(db, () => 1000, (uid, exam) => uid + '-' + exam, store);
+  const data = 'data:image/jpg;base64,' + Buffer.from('a picture').toString('base64');
+  await assert.rejects(media.storeExamImage('s', { data }), { code: 'permission-denied' });
+  const { url } = await media.storeExamImage('t', { data }), imageId = url.split('/').pop();
+  assert.deepEqual([...files.keys()], [`/b/images/${imageId}`]);
+  assert.equal(rows.get('documentStats/files').length, 9);
+  await assert.rejects(media.getExamImage('t', { imageId, link: true }), { code: 'permission-denied' }, 'not in an exam yet');
+
+  rows.set('examMedia/' + imageId, { ...rows.get('examMedia/' + imageId), examId: 'e' });
+  const link = new URL((await media.getExamImage('t', { imageId, link: true })).url);
+  assert.deepEqual([link.pathname, link.searchParams.get('X-Amz-Expires')], [`/b/images/${imageId}`, '60']);
+  assert.equal((await media.getExamImage('t', { imageId })).data, data.replace('jpg', 'jpeg'));
+  await assert.rejects(media.getExamImage('s', { imageId, link: true }), { code: 'permission-denied' });
+
+  rows.set('documentStats/files', { length: DOCUMENT_LIMITS.filesTotal });
+  await assert.rejects(media.storeExamImage('t', { data }), { code: 'resource-exhausted' });
+});
+
+test('a picture never used in an exam is swept from R2 and its space comes back; an attached one stays', async () => {
+  const { db, rows } = memoryDb({ 'users/t': { role: 'teacher' } });
+  const { files, store } = bucket();
+  const media = mediaService(db, () => 1000, () => '', store);
+  const data = 'data:image/png;base64,AAAA';
+  const used = (await media.storeExamImage('t', { data })).url, lost = (await media.storeExamImage('t', { data })).url;
+  // memoryDb keeps dates as they are; the service reads Firestore timestamps.
+  for (const url of [used, lost]) { const key = 'examMedia/' + url.split('/').pop(); rows.get(key).expiresAt.toMillis = () => rows.get(key).expiresAt.getTime(); }
+  await attachMedia(db, db.batch(), 't', 'e', [{ content: `[IMG: ${used}]` }], null, () => 1000);
+  await sweepMedia(db, () => 1000 + 2 * 86400000, store);
+  assert.deepEqual([...files.keys()], [`/b/images/${used.split('/').pop()}`]);
+  assert.equal(rows.get('documentStats/files').length, 3);
 });

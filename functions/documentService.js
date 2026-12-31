@@ -6,7 +6,7 @@
 import { fail, id } from './policy.js';
 import { rosterResolver } from './roster.js';
 import { rankBySearch } from './searchRank.js';
-import { r2Store } from './r2.js';
+import { r2Store, R2_TOTAL } from './r2.js';
 
 export const DOCUMENT_LIMITS = {
   length: Math.ceil(30 * 1024 * 1024 / 3) * 4, // a 30 MB PDF, in base64 characters
@@ -15,8 +15,7 @@ export const DOCUMENT_LIMITS = {
   // Everything together: 500 MB stored, counted like `length`. The exam data shares the same free
   // 1 GiB, so the shelf may not fill it.
   total: Math.ceil(500 * 1000 * 1000 / 3) * 4,
-  // Files in R2, in bytes: 9 GB, because R2 charges for what goes over its free 10 GB.
-  filesTotal: 9e9,
+  filesTotal: R2_TOTAL, // files in R2, in bytes; exam pictures count towards it too
   thumb: 60000,
   title: 150,
   pages: 1000,

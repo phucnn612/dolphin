@@ -69,6 +69,10 @@ test('no wildcard grants access to unknown collections or sensitive subcollectio
 test('profiles cannot grant roles or change identity, and friendship acceptance remains atomic',async()=>{
  const db=dbFor('student-a');
  await assertSucceeds(setDoc(doc(db,'users','student-a'),{uid:'student-a',role:'student',shortId:'1234'}));
+ // Profiles hold email addresses: nobody reads another person's, alone or by search.
+ await assertSucceeds(getDoc(doc(db,'users','student-a')));
+ await assertFails(getDoc(doc(dbFor('student-b'),'users','student-a')));
+ await assertFails(getDocs(query(collection(dbFor('student-b'),'users'),where('shortId','==','1234'))));
  await assertFails(updateDoc(doc(db,'users','student-a'),{role:'teacher'}));
  await assertFails(updateDoc(doc(db,'users','student-a'),{shortId:'9999'}));
  await assertSucceeds(setDoc(doc(db,'friendRequests','request-fixture'),{fromUid:'student-a',toUid:'student-b',status:'pending'}));

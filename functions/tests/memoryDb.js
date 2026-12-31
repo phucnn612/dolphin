@@ -3,7 +3,9 @@
 export function memoryDb(initial = {}) {
   let n = 0;
   const rows = new Map(Object.entries(initial));
-  const write = (path, value, options) => rows.set(path, options?.merge ? { ...(rows.get(path) || {}), ...value } : value);
+  // FieldValue.increment, the only special value the services write.
+  const added = (path, value) => Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v?.operand === 'number' ? (rows.get(path)?.[k] || 0) + v.operand : v]));
+  const write = (path, value, options) => rows.set(path, options?.merge ? { ...(rows.get(path) || {}), ...added(path, value) } : value);
   const tx = {
     get: r => r.get(),
     set: (r, v, options) => write(r.path, v, options),
@@ -13,7 +15,8 @@ export function memoryDb(initial = {}) {
   };
   const document = (name, key) => {
     const path = name + '/' + key;
-    return { id: key, path, get: async () => ({ id: key, exists: rows.has(path), data: () => rows.get(path) }), collection: sub => collection(path + '/' + sub) };
+    const ref = { id: key, path, get: async () => ({ id: key, ref, exists: rows.has(path), data: () => rows.get(path) }), collection: sub => collection(path + '/' + sub) };
+    return ref;
   };
   // where / orderBy / limit, as Firestore does them: a row without the field never matches.
   const query = (name, filters = [], order = null, max = Infinity, fields = null) => ({
@@ -29,7 +32,7 @@ export function memoryDb(initial = {}) {
     },
   });
   const collection = name => ({
-    doc: (key = 'id' + (++n)) => document(name, key),
+    doc: (key = 'id' + String(++n).padStart(18, '0')) => document(name, key),
     ...query(name),
   });
   // getAll(...refs, { fieldMask }): the mask is applied, so a field left out of it is really missing.

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc, onSnapshot, writeBatch } from "firebase/firestore";
 import { useAuth } from "@/features/auth/hooks/useAuth";
+import { findUser } from "@/features/exams/services/examApi";
 
 export default function Friends() {
   const { currentUser } = useAuth();
@@ -78,34 +79,11 @@ export default function Friends() {
     }
     setLoading(true);
     try {
-      // 1. Tìm người dùng có shortId trùng khớp
-      const q = query(
-        collection(db, "users"),
-        where("shortId", "==", trimmedId)
-      );
-      const snap = await getDocs(q);
-      if (snap.empty) {
-        alert("Không tìm thấy người dùng với ID đã nhập.");
-        setLoading(false);
-        return;
-      }
+      // 1. Máy chủ tìm người có đúng họ tên và ID; hồ sơ của người khác không đọc trực tiếp được.
+      const friendData = await findUser({ name: trimmedName, shortId: trimmedId });
+      const friendUid = friendData.uid;
 
-      // 2. So khớp tên không phân biệt viết hoa/viết thường và khoảng trắng để tăng trải nghiệm người dùng
-      const matchedDoc = snap.docs.find((d) => {
-        const dbName = d.data().displayName || "";
-        return dbName.trim().toLowerCase() === trimmedName.toLowerCase();
-      });
-
-      if (!matchedDoc) {
-        alert("Tên người dùng không khớp với ID đã nhập. Vui lòng kiểm tra lại chính xác họ tên.");
-        setLoading(false);
-        return;
-      }
-
-      const friendUid = matchedDoc.id;
-      const friendData = matchedDoc.data();
-
-      // 3. Kiểm tra xem đã là bạn bè chưa
+      // 2. Kiểm tra xem đã là bạn bè chưa
       const isAlreadyFriend = friends.some((f) => f.friendId === friendUid);
       if (isAlreadyFriend) {
         alert("Bạn và người này đã là bạn bè.");
@@ -113,7 +91,7 @@ export default function Friends() {
         return;
       }
 
-      // 4. Kiểm tra xem đã gửi yêu cầu đi chưa
+      // 3. Kiểm tra xem đã gửi yêu cầu đi chưa
       const qSent = query(
         collection(db, "friendRequests"),
         where("fromUid", "==", currentUser.uid),
@@ -127,7 +105,7 @@ export default function Friends() {
         return;
       }
 
-      // 5. Kiểm tra xem có yêu cầu từ đối phương chưa
+      // 4. Kiểm tra xem có yêu cầu từ đối phương chưa
       const qReceived = query(
         collection(db, "friendRequests"),
         where("fromUid", "==", friendUid),
@@ -141,7 +119,7 @@ export default function Friends() {
         return;
       }
 
-      // 6. Tạo tài liệu lời mời kết bạn mới
+      // 5. Tạo tài liệu lời mời kết bạn mới
       await addDoc(collection(db, "friendRequests"), {
         fromUid: currentUser.uid,
         fromName: currentUser.displayName,
@@ -158,7 +136,7 @@ export default function Friends() {
       setSearchId("");
     } catch (e) {
       console.error(e);
-      alert("Lỗi khi gửi lời mời kết bạn.");
+      alert(e.code?.startsWith("functions/") ? e.message : "Lỗi khi gửi lời mời kết bạn.");
     }
     setLoading(false);
   };

@@ -30,7 +30,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 
 import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, doc, updateDoc, orderBy, limit, getCountFromServer, Timestamp } from "firebase/firestore";
-import { storeExamImage, publishExam, deleteExam, updateExamSettings } from '../services/examApi';
+import { storeExamImage, publishExam, deleteExam, listExams, updateExamSettings } from '../services/examApi';
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { Link, useSearchParams } from "react-router-dom";
 import { fillMissingKeys } from "../parsers/answerTable";
@@ -50,9 +50,9 @@ import RichTextRenderer from "@/shared/components/RichTextRenderer";
 import useDocumentTitle from "@/shared/hooks/useDocumentTitle";
 
 // Configure PDF.js worker
-// pdf.js (~1 MB) and JSZip are only downloaded when a teacher actually imports a file.
+// pdf.js (~1 MB, its build for older browsers too) and JSZip are only downloaded when a teacher actually imports a file.
 const loadPdfjs = async () => {
-    const [pdfjsLib, worker] = await Promise.all([import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url")]);
+    const [pdfjsLib, worker] = await Promise.all([import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")]);
     pdfjsLib.GlobalWorkerOptions.workerSrc = worker.default;
     return pdfjsLib;
 };
@@ -160,12 +160,8 @@ const ToggleSwitch = ({ enabled, onChange, label, description }) => (
     </div>
 );
 
-const loadRecentExams = async (uid) => {
-    const q = query(collection(db, "exams"), where("teacherId", "==", uid), where('archived', '==', false));
-    const exams = (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
-    exams.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
-    return exams.slice(0, 4); // Chỉ hiện 4 đề gần nhất ở Dashboard
-};
+// Chỉ hiện 4 đề gần nhất ở Dashboard
+const loadRecentExams = async () => (await listExams({ limit: 4 })).exams;
 
 const submittedMillis = (item) => item.submittedAt?.toMillis ? item.submittedAt.toMillis() : new Date(item.submittedAt).getTime();
 
@@ -450,13 +446,13 @@ export default function TeacherDashboard() {
 
     const fetchExams = async () => {
         if (!currentUser) return;
-        try { setExamsList(await loadRecentExams(currentUser.uid)); } catch (error) { console.error("Lỗi fetch:", error); }
+        try { setExamsList(await loadRecentExams()); } catch (error) { console.error("Lỗi fetch:", error); }
     };
 
     useEffect(() => {
         if (!currentUser) return;
         let active = true;
-        loadRecentExams(currentUser.uid)
+        loadRecentExams()
             .then((exams) => { if (active) setExamsList(exams); })
             .catch((error) => console.error("Lỗi fetch:", error));
         return () => { active = false; };
@@ -2196,7 +2192,7 @@ return (
                                         </button>
                                     </div>
                                     <div className="flex gap-4 text-[11px] text-gray-400 font-bold">
-                                        <span className="flex items-center gap-1"> {exam.questions?.length || 0} câu</span>
+                                        <span className="flex items-center gap-1"> {exam.questionCount} câu</span>
                                         <span className="flex items-center gap-1"> {exam.duration}p</span>
                                     </div>
                                 </div>

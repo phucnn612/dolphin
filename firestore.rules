@@ -34,7 +34,8 @@ service cloud.firestore {
     // No client access to examSecrets, submissionSecrets, attempts, counters or apiLimits.
     // Admin SDK bypasses Rules; backend APIs must verify every caller explicitly.
     match /users/{userId} {
-      allow read: if signedIn();
+      // Profiles hold email addresses: other people are looked up through the API (findUser).
+      allow read: if signedIn() && userId == request.auth.uid;
       allow create: if signedIn() && userId == request.auth.uid && request.resource.data.uid == userId &&
         request.resource.data.role == 'student' &&
         request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'shortId', 'role', 'createdAt']);

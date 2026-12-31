@@ -12,16 +12,18 @@ chỉ deploy Rules sẽ khiến luồng cũ không hoạt động. Không còn c
   dùng Cloud Functions. Thay đổi dự án thật cần chủ dự án quyết định.
 - `regions: ["sin1"]` trong `vercel.json` đặt API ở Singapore, cạnh Firestore (`asia-southeast1`).
   Mỗi lệnh API hỏi Firestore nhiều lượt nối tiếp, nên đặt xa nhau là chậm hẳn. Đừng bỏ dòng này.
+- Hồ sơ `users` chứa email nên Rules chỉ cho mỗi người đọc hồ sơ của mình. Tìm bạn đi qua API
+  `findUser`. Khi nâng cấp từ bản cũ: đưa web lên trước, rồi mới deploy Rules.
 - Biến môi trường trên Vercel:
   - `FIREBASE_SERVICE_ACCOUNT`: toàn bộ JSON khóa service account (Firebase Console →
     Project settings → Service accounts). Chỉ đặt trên Vercel, không đưa vào Git hay
     frontend; không có biến này API trả lỗi 500.
   - `VITE_APPCHECK_SITE_KEY`: site key reCAPTCHA Enterprise cho bản build frontend.
   - `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`: kho Cloudflare R2
-    chứa PDF của mục Tài liệu. Khóa chỉ cần quyền Object Read & Write trên đúng bucket đó.
+    chứa PDF của mục Tài liệu và ảnh đề thi. Khóa chỉ cần quyền Object Read & Write trên đúng bucket đó.
     Bucket để riêng tư, có CORS cho `GET`/`PUT` (header `range`, `content-type`) và quy tắc
-    tự xóa `uploading/` sau 1 ngày. Thiếu một trong bốn biến thì PDF mới lưu trong Firestore;
-    đã có tài liệu trên R2 thì không gỡ các biến này.
+    tự xóa `uploading/` sau 1 ngày. Thiếu một trong bốn biến thì PDF và ảnh mới lưu trong Firestore;
+    đã có tài liệu hoặc ảnh trên R2 thì không gỡ các biến này.
   - Không đặt `APP_CHECK_REQUIRED` trên production; giá trị `false` chỉ dùng khi chạy
     Emulator.
 - Đăng ký App Check cho web app hiện có bằng reCAPTCHA Enterprise, khai báo đúng

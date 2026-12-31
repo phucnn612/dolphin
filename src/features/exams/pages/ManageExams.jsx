@@ -6,16 +6,12 @@ import ExamMenu from '../components/ExamMenu';
 import { useState, useEffect } from "react";
 import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
-import { deleteExam, updateExamSettings } from '../services/examApi';
+import { deleteExam, listExams, updateExamSettings } from '../services/examApi';
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { Link } from "react-router-dom";
 
-const loadExams = async (uid) => {
-    const q = query(collection(db, "exams"), where("teacherId", "==", uid), where('archived', '==', false));
-    const exams = (await getDocs(q)).docs.map((d) => ({ id: d.id, ...d.data() }));
-    // Sắp xếp mới nhất lên đầu
-    return exams.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
-};
+// Mới nhất lên đầu, không kèm nội dung câu hỏi.
+const loadExams = async () => (await listExams()).exams;
 
 export default function ManageExams() {
     useDocumentTitle('Dolphin | Đề thi của tôi');
@@ -71,7 +67,7 @@ export default function ManageExams() {
     const fetchExams = async () => {
         if (!currentUser) return;
         try {
-            setExamsList(await loadExams(currentUser.uid));
+            setExamsList(await loadExams());
         } catch (error) {
             console.error("Lỗi fetch:", error);
         }
@@ -80,7 +76,7 @@ export default function ManageExams() {
     useEffect(() => {
         if (!currentUser) return;
         let active = true;
-        loadExams(currentUser.uid)
+        loadExams()
             .then((exams) => { if (active) setExamsList(exams); })
             .catch((error) => console.error("Lỗi fetch:", error))
             .finally(() => { if (active) setIsLoading(false); });
@@ -296,7 +292,7 @@ export default function ManageExams() {
                                                             )}
                                                         </div>
                                                         <div className="flex gap-4 text-xs text-gray-500 font-medium">
-                                                            <span className="flex items-center gap-1"> {exam.questions?.length || 0} câu</span>
+                                                            <span className="flex items-center gap-1"> {exam.questionCount} câu</span>
                                                             <span className="flex items-center gap-1"> {exam.duration} phút</span>
                                                         </div>
                                                     </td>
@@ -315,7 +311,7 @@ export default function ManageExams() {
                                                     </td>
 
                                                     <td className="p-4 text-sm font-medium text-gray-600">
-                                                        {exam.createdAt ? new Date(exam.createdAt.toDate()).toLocaleDateString('vi-VN') : 'Đang cập nhật'}
+                                                        {exam.createdAt ? new Date(exam.createdAt).toLocaleDateString('vi-VN') : 'Đang cập nhật'}
                                                     </td>
                                                     <td className="teacher-exam-actions p-4 text-right relative">
                                                         <Link to={`/teacher/exam/${exam.id}/submissions`} className="button-secondary">Bài nộp</Link>

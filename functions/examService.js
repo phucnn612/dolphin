@@ -14,6 +14,8 @@ import { sanitizeBehavior, sanitizeEnv, mergeBehavior, detectGap, appendTimeline
 // One active writer per monitored attempt. Firestore serializes competing claims.
 // The page identity is not an authentication credential. Ownership is checked separately.
 const LEASE_MS = SESSION.leaseMs;
+// What a teacher's list of exams shows. The questions of every exam would be megabytes.
+const LISTED = ['title', 'duration', 'questionCount', 'createdAt', 'accessType', 'allowedUsers', 'reviewSettings', 'securityLevel', 'isAntiCheat', 'allowMobile'];
 // Short, stable lookup label within one exam. Not an authorization token.
 const traceCode = attemptId => createHash('sha256').update('dolphin:mark:' + attemptId).digest('hex').slice(0, 12).toUpperCase();
 const NOTABLE = new Set(['v', 'gap', 'takeover']);
@@ -425,6 +427,28 @@ export function createExamService(db, now = Date.now) {
         return row;
       });
       return { submission: { ...summary, ...(secret.originalPaper && { originalPaper: secret.originalPaper }), examSnapshot, answers: secret.answers, mathDictionary: secret.mathDictionary }, exam: examInfo(exam), locked: false };
+    },
+    /** The caller's own exams, newest first, without their questions. */
+    async listExams(uid, { limit } = {}) {
+      const { docs } = await db.collection('exams').where('teacherId', '==', uid).where('archived', '==', false).select(...LISTED).get();
+      const exams = docs.map(doc => ({ ...doc.data(), id: doc.id, createdAt: millis(doc.data().createdAt) || 0 })).sort((a, b) => b.createdAt - a.createdAt);
+      const shown = Number.isInteger(limit) && limit > 0 ? exams.slice(0, limit) : exams;
+      // Exams from before the count was stored: read only their questions.
+      const uncounted = shown.filter(exam => exam.questionCount === undefined);
+      if (uncounted.length) {
+        const found = await db.getAll(...uncounted.map(exam => ref('exams', exam.id)), { fieldMask: ['questions'] });
+        uncounted.forEach((exam, i) => { exam.questionCount = found[i].data()?.questions?.length || 0; });
+      }
+      return { exams: shown };
+    },
+    /** Someone to befriend: both the name and the ID must be known, and only these are returned. */
+    async findUser(uid, { name, shortId } = {}) {
+      const wanted = typeof name === 'string' ? name.trim().toLowerCase() : '';
+      if (!wanted || typeof shortId !== 'string' || !/^\d{1,10}$/.test(shortId)) fail('invalid-argument', 'Vui lòng nhập đúng họ tên và ID.');
+      const { docs } = await db.collection('users').where('shortId', '==', shortId).get();
+      const found = docs.find(doc => String(doc.data().displayName || '').trim().toLowerCase() === wanted);
+      if (!found) fail('not-found', 'Không tìm thấy người có họ tên và ID này. Hãy kiểm tra lại.');
+      return { uid: found.id, displayName: found.data().displayName, shortId };
     },
     async deleteExam(uid, { examId }) {
       await db.runTransaction(async tx => {
