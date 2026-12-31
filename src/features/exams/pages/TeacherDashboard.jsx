@@ -1245,7 +1245,6 @@ return (
                             </div>
                         )}
                     </div>
-                    <a href="#exam-publish" className="teacher-secondary-action">Đến nút xuất bản</a>
                     </div>
                 </div>
                 <History key={historyKey} blocked={isFileProcessing||isAiExtracting||isSubmitting||reviewIndex!==null||buildingPaper}
@@ -1321,7 +1320,7 @@ return (
                                 </details>
 
                                 {/* NHÓM 2: BẢO MẬT */}
-                                <details className="teacher-setting-group">
+                                <details className="teacher-setting-group" open>
                                     <summary> Bảo mật & Quyền truy cập</summary>
                                     <div className="space-y-4">
                                         <div>
@@ -1435,7 +1434,7 @@ return (
                                 </details>
 
                                 {/* NHÓM 3: CẤU HÌNH */}
-                                <details className="teacher-setting-group">
+                                <details className="teacher-setting-group" open>
                                     <summary> Cấu hình</summary>
                                     <div className="divide-y divide-gray-100">
                                         {originalPaper ? <p className="py-3 text-sm">Đề nguyên bản · Hiển thị tất cả câu theo thứ tự gốc.</p> : <>
@@ -2177,7 +2176,7 @@ return (
                             </div>
                         </div>
 
-                            <div id="exam-publish" className="teacher-publish-row">
+                            <div className="teacher-publish-row">
                                 <div><strong>{questions.length} câu hỏi trong đề</strong><p>Kiểm tra nội dung và cài đặt trước khi xuất bản.</p></div>
                                 {/* NÚT XUẤT BẢN */}
                                 <button onClick={handleSaveExam} disabled={isSubmitting} className="w-full py-4 bg-blue-600 text-white rounded font-black text-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">

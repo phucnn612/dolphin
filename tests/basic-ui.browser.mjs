@@ -146,7 +146,7 @@ try {
 
     await button('Soạn câu hỏi').click();
     await inspect('manual'+width);
-    await page.locator('.teacher-tabs').getByText('Đề thi của tôi').click();
+    await page.locator('.teacher-nav').getByText('Đề thi của tôi').click();
     await page.locator('.teacher-exam-table').waitFor();
     await inspect('manage'+width);
     await page.locator('.site-nav').getByText('Học sinh').click();

@@ -5,6 +5,7 @@ import DocumentViewer from '../components/DocumentViewer';
 import { ACCEPT } from '../services/toPdf';
 
 const date = time => new Date(time).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+const rights = info => [info.audience === 'chosen' && 'Riêng tư', (info.mine ? !info.allowDownload : !info.canDownload) && 'Chỉ xem'].filter(Boolean).join(' · ');
 
 /** First page on top, the pages behind it showing as stacked sheets. */
 function Card({ document: info, onOpen }) {
@@ -18,6 +19,7 @@ function Card({ document: info, onOpen }) {
         </span>
         <span className="doc-title">{info.title}</span>
         <span className="doc-meta">{info.authorName} · {date(info.publishedAt)}</span>
+        {rights(info) && <span className="doc-badge">{rights(info)}</span>}
       </button>
     </li>
   );
@@ -35,7 +37,7 @@ export default function Documents() {
     setLoading(true); setError('');
     try {
       const next = await listDocuments(before ? { before } : {});
-      setList(current => ({ more: next.more, documents: before ? [...current.documents, ...next.documents] : next.documents }));
+      setList(current => ({ ...next, documents: before ? [...current.documents, ...next.documents] : next.documents }));
     } catch (e) { setError(e.message); }
     setLoading(false);
   }, []);
@@ -52,6 +54,11 @@ export default function Documents() {
       setList(current => ({ ...current, documents: current.documents.filter(d => d.id !== opened.id) }));
       setOpened(null);
     } catch (e) { window.alert(e.message); }
+  };
+
+  const change = next => {
+    setList(current => ({ ...current, documents: current.documents.map(d => (d.id === next.id ? next : d)) }));
+    setOpened(next);
   };
 
   return (
@@ -71,10 +78,10 @@ export default function Documents() {
         {list.documents.map(info => <Card key={info.id} document={info} onOpen={() => setOpened(info)} />)}
       </ul>
       {loading && <p role="status" className="doc-note">Đang tải danh sách…</p>}
-      {!loading && list.more && <button type="button" className="button-secondary" onClick={() => load(list.documents.at(-1).publishedAt)}>Xem thêm</button>}
+      {!loading && list.more && <button type="button" className="button-secondary" onClick={() => load(list.next)}>Xem thêm</button>}
 
       {picked && <DocumentUpload file={picked} onClose={() => setPicked(null)} onPublished={() => { setPicked(null); load(); }} />}
-      {opened && <DocumentViewer document={opened} onClose={() => setOpened(null)} onDelete={remove} />}
+      {opened && <DocumentViewer document={opened} onClose={() => setOpened(null)} onDelete={remove} onChange={change} />}
     </div>
   );
 }

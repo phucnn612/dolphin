@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { publishPdf } from '../services/documentStore';
 import { coverImage, openPdf } from '../services/pdf';
 import { toPdf } from '../services/toPdf';
+import PrivacyFields from './PrivacyFields';
 
 /** Converts the chosen file, lets the user name it, then publishes it. */
 export default function DocumentUpload({ file, onClose, onPublished }) {
@@ -11,6 +12,7 @@ export default function DocumentUpload({ file, onClose, onPublished }) {
   const [message, setMessage] = useState('Đang chuyển sang PDF…');
   const [failed, setFailed] = useState(false);
   const [sending, setSending] = useState(false);
+  const [access, setAccess] = useState({ audience: 'all', allowDownload: true, viewers: [] });
 
   useEffect(() => { modal.current.showModal(); }, []);
   useEffect(() => {
@@ -28,7 +30,7 @@ export default function DocumentUpload({ file, onClose, onPublished }) {
     event.preventDefault();
     setSending(true); setFailed(false); setMessage('Đang đăng…');
     try {
-      await publishPdf({ ...ready, title: title.trim() }, done => setMessage(`Đang đăng… ${Math.round(done * 100)}%`));
+      await publishPdf({ ...ready, title: title.trim(), access }, done => setMessage(`Đang đăng… ${Math.round(done * 100)}%`));
       onPublished();
     } catch (error) { setFailed(true); setMessage(error.message); setSending(false); }
   };
@@ -44,7 +46,7 @@ export default function DocumentUpload({ file, onClose, onPublished }) {
         </div>}
         <label htmlFor="doc-title">Tên tài liệu</label>
         <input id="doc-title" value={title} maxLength={150} required disabled={sending} onChange={e => setTitle(e.target.value)} />
-        <p className="doc-note">Mọi người dùng đã đăng nhập sẽ xem và tải được tài liệu này, kèm tên của bạn.</p>
+        <PrivacyFields value={access} onChange={setAccess} disabled={sending} />
         {message && <p role={failed ? 'alert' : 'status'} className={failed ? 'doc-error' : 'doc-note'}>{message}</p>}
         <div className="action-row">
           <button type="submit" className="button-primary" disabled={!ready || sending || !title.trim()}>Đăng</button>

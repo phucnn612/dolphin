@@ -40,6 +40,7 @@ export const reviewIntegrity = call('reviewIntegrity');
 export const createDocument = call('createDocument');
 export const uploadDocumentPart = call('uploadDocumentPart');
 export const publishDocument = call('publishDocument');
+export const updateDocument = call('updateDocument');
 export const listDocuments = call('listDocuments');
 export const getDocumentPart = call('getDocumentPart');
 export const deleteDocument = call('deleteDocument');

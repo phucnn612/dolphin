@@ -1,6 +1,7 @@
 import { monitored, startIndex, nextIndex, answersToSave, examForStudent, pageCount, revealedChecks } from './strictDelivery.js';
 import { mediaService, attachMedia, sweepMedia } from './examMedia.js';
 import { documentService } from './documentService.js';
+import { rosterResolver } from './roster.js';
 import { identify, alignKeys, keyManager } from './keyManager.js';
 import { sheetQuestions } from './questionTypes.js';
 import { createHash } from 'node:crypto';
@@ -169,19 +170,7 @@ export function createExamService(db, now = Date.now) {
     });
     return { ...result, examId: attempt.examId };
   });
-  const resolveRoster = async (entries = []) => {
-    if (!Array.isArray(entries) || entries.length > 500) fail('invalid-argument', 'Danh sách học sinh không hợp lệ.');
-    const result = [];
-    for (const entry of entries) {
-      const matches = entry.uid ? await ref('users', entry.uid).get()
-        : await db.collection('users').where('shortId', '==', String(entry.shortId)).get();
-      const users = entry.uid ? (matches.exists ? [matches] : []) : matches.docs;
-      const filtered = users.filter(s => String(s.data().displayName || '').trim().toLowerCase() === String(entry.name || '').trim().toLowerCase());
-      if (filtered.length !== 1) fail('failed-precondition', 'Không xác định được duy nhất học sinh ' + entry.name + '. Hãy kiểm tra mã và tên tài khoản.');
-      result.push({ ...pick(entry, ['name', 'shortId']), uid: filtered[0].id });
-    }
-    return result;
-  };
+  const resolveRoster = rosterResolver(db);
   return {
     ...mediaService(db,now,stateId),
     ...documentService(db,now),

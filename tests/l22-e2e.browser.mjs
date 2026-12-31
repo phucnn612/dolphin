@@ -89,7 +89,6 @@ try {
     }, [draftKey, questions]);
     await page.reload();
     await button(page, 'Khôi phục').click();
-    await page.getByText('Cấu hình', { exact: true }).click();
     await page.getByRole('switch', { name: 'Câu hỏi xác minh hiểu bài' }).click();
     await page.locator('#checks-per-main').selectOption('1');
     await button(page, 'Sửa').nth(1).click();

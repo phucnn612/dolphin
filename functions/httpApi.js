@@ -2,7 +2,7 @@ import { ExamError } from './policy.js';
 
 // Everything a student or teacher may call. Anything else is 404 before touching data.
 export const METHODS = ['storeExamImage','getExamImage','publishExam', 'getExamInfo', 'startAttempt', 'saveAnswers', 'submitAttempt', 'finishExpiredAttempts', 'getReview', 'deleteExam', 'updateExamSettings', 'manageKeys', 'recalculateSubmission', 'reviewIntegrity',
-  'createDocument', 'uploadDocumentPart', 'publishDocument', 'listDocuments', 'getDocumentPart', 'deleteDocument'];
+  'createDocument', 'uploadDocumentPart', 'publishDocument', 'updateDocument', 'listDocuments', 'getDocumentPart', 'deleteDocument'];
 
 // Many small calls make up one file or picture: these have their own, larger rate limit.
 const CHUNKED = ['storeExamImage', 'getExamImage', 'uploadDocumentPart', 'getDocumentPart'];

@@ -1,7 +1,9 @@
-// The "Tài liệu" shelf: any signed-in user may publish a PDF, every signed-in user may read it.
+// The "Tài liệu" shelf: any signed-in user may publish a PDF. Its author decides who may see it
+// (everyone signed in, or only chosen people) and whether those readers may download it.
 // The browser converts files to PDF; the PDF is kept in Firestore as base64 parts, because the
 // free plan has no file storage and one request body on Vercel is limited to 4.5 MB.
 import { fail, id } from './policy.js';
+import { rosterResolver } from './roster.js';
 
 export const DOCUMENT_LIMITS = {
   length: Math.ceil(10 * 1024 * 1024 / 3) * 4, // a 10 MB PDF, in base64 characters
@@ -12,14 +14,22 @@ export const DOCUMENT_LIMITS = {
   thumb: 60000,
   title: 150,
   pages: 1000,
+  viewers: 100,
 };
 
 const PAGE = 24;
 const whole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+// A private file is for its author and the chosen people only; an admin does not see it either.
+const canView = (uid, doc) => doc.authorId === uid || doc.audience !== 'chosen' || Boolean(doc.viewers?.some(v => v.uid === uid));
 
 export function documentService(db, now = Date.now) {
   const documents = () => db.collection('documents');
   const totals = () => db.collection('documentStats').doc('all');
+  const resolveRoster = rosterResolver(db);
+  const privacy = async ({ audience = 'all', allowDownload = true, viewers = [] }) => {
+    if (!['all', 'chosen'].includes(audience) || typeof allowDownload !== 'boolean') fail('invalid-argument', 'Cài đặt quyền riêng tư không hợp lệ.');
+    return { audience, allowDownload, viewers: audience === 'chosen' ? await resolveRoster(viewers, DOCUMENT_LIMITS.viewers, 'người dùng') : [] };
+  };
   const load = async documentId => {
     const ref = documents().doc(id(documentId));
     const snapshot = await ref.get();
@@ -43,13 +53,14 @@ export function documentService(db, now = Date.now) {
   });
 
   return {
-    async createDocument(uid, { title, length, pages, thumb } = {}) {
+    async createDocument(uid, { title, length, pages, thumb, ...settings } = {}) {
       const name = typeof title === 'string' ? title.trim() : '';
       if (!name || name.length > DOCUMENT_LIMITS.title) fail('invalid-argument', `Tên tài liệu cần từ 1 đến ${DOCUMENT_LIMITS.title} ký tự.`);
       if (!whole(length, 8, DOCUMENT_LIMITS.length)) fail('invalid-argument', 'File PDF phải nhỏ hơn 10 MB.');
       if (!whole(pages, 1, DOCUMENT_LIMITS.pages)) fail('invalid-argument', 'Số trang không hợp lệ.');
       if (typeof thumb !== 'string' || thumb.length > DOCUMENT_LIMITS.thumb || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(thumb))
         fail('invalid-argument', 'Ảnh bìa không hợp lệ.');
+      const access = await privacy(settings);
 
       // Uploads abandoned half way are cleared before space is counted.
       const stale = await documents().where('expiresAt', '<', now()).limit(10).get();
@@ -65,7 +76,7 @@ export function documentService(db, now = Date.now) {
         tx.set(totals(), { length: used + length });
         tx.set(ref, {
           title: name, authorId: uid, authorName: String(profile?.displayName || 'Người dùng').slice(0, 100),
-          pages, length, chunks, thumb, status: 'uploading', expiresAt: now() + 3600000,
+          pages, length, chunks, thumb, ...access, status: 'uploading', expiresAt: now() + 3600000,
         });
       });
       return { documentId: ref.id, chunkSize: DOCUMENT_LIMITS.chunk };
@@ -91,23 +102,54 @@ export function documentService(db, now = Date.now) {
     },
 
     async listDocuments(uid, { before } = {}) {
-      // Only published documents have publishedAt, so unfinished uploads never appear.
-      let query = documents().orderBy('publishedAt', 'desc');
-      if (Number.isFinite(before)) query = query.where('publishedAt', '<', before);
-      const [found, profile] = await Promise.all([query.limit(PAGE + 1).get(), db.collection('users').doc(uid).get()]);
-      const admin = profile.data()?.role === 'admin';
+      const admin = (await db.collection('users').doc(uid).get()).data()?.role === 'admin';
+      const visible = [];
+      let cursor = Number.isFinite(before) ? before : null, more = false;
+      // Other people's private files are skipped here, so several reads may make up one page.
+      for (let round = 1; ; round++) {
+        // Only published documents have publishedAt, so unfinished uploads never appear.
+        let query = documents().orderBy('publishedAt', 'desc');
+        if (cursor !== null) query = query.where('publishedAt', '<', cursor);
+        const { docs } = await query.limit(PAGE + 1).get();
+        for (const doc of docs) {
+          const data = doc.data();
+          if (canView(uid, data)) {
+            if (visible.length === PAGE) { more = true; break; }
+            visible.push([doc.id, data]);
+          }
+          cursor = data.publishedAt;
+        }
+        if (more || docs.length <= PAGE) break;
+        if (round === 5) { more = true; break; }
+      }
       return {
-        more: found.docs.length > PAGE,
-        documents: found.docs.slice(0, PAGE).map(doc => {
-          const { title, authorName, authorId, publishedAt, pages, length, thumb } = doc.data();
-          return { id: doc.id, title, authorName, publishedAt, pages, size: Math.floor(length * 3 / 4), thumb, canDelete: admin || authorId === uid };
+        more,
+        next: cursor,
+        documents: visible.map(([documentId, doc]) => {
+          const { title, authorName, publishedAt, pages, length, thumb, audience = 'all', allowDownload = true, viewers = [] } = doc;
+          const mine = doc.authorId === uid;
+          return {
+            id: documentId, title, authorName, publishedAt, pages, size: Math.floor(length * 3 / 4), thumb,
+            audience, mine, canDelete: admin || mine, canDownload: mine || allowDownload,
+            // Who else was chosen is the author's business only.
+            ...(mine && { allowDownload, viewers: viewers.map(({ name, shortId, uid: viewer }) => ({ name, shortId, uid: viewer })) }),
+          };
         }),
       };
     },
 
+    async updateDocument(uid, { documentId, ...settings } = {}) {
+      const { ref, data: doc } = await load(documentId);
+      if (doc.authorId !== uid) fail('permission-denied', 'Chỉ người đăng mới đổi được quyền riêng tư.');
+      const access = await privacy(settings);
+      await db.runTransaction(async tx => { tx.update(ref, access); });
+      return access;
+    },
+
     async getDocumentPart(uid, { documentId, index } = {}) {
       const { ref, data: doc } = await load(documentId);
-      if (doc.status !== 'ready' || !whole(index, 0, doc.chunks - 1)) fail('not-found', 'Tài liệu không còn nữa.');
+      // The same answer for a private file as for a missing one.
+      if (doc.status !== 'ready' || !canView(uid, doc) || !whole(index, 0, doc.chunks - 1)) fail('not-found', 'Tài liệu không còn nữa.');
       const part = await ref.collection('parts').doc(String(index)).get();
       if (!part.exists) fail('not-found', 'Tài liệu bị thiếu dữ liệu.');
       return { data: part.data().data, chunks: doc.chunks };

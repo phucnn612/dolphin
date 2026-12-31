@@ -25,13 +25,6 @@ export default function Navigation() {
           <Link to="/login" className="button-secondary">Đăng nhập</Link>
         )}
       </div>
-      {currentUser && pathname.startsWith('/teacher') && (
-        <nav className="teacher-tabs page-width" aria-label="Điều hướng giáo viên">
-          <NavLink to="/teacher" end>Tạo đề thi</NavLink>
-          {/* Also lit on an exam's submissions page, which lives under /teacher/exam/. */}
-          <Link to="/teacher/exams" {...(pathname.startsWith('/teacher/exam') && { className: 'active', 'aria-current': 'page' })}>Đề thi của tôi</Link>
-        </nav>
-      )}
     </header>
   );
 }

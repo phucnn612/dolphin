@@ -7,9 +7,9 @@ export function toBase64(bytes) {
   return btoa(text);
 }
 
-export async function publishPdf({ title, bytes, pages, thumb }, onProgress) {
+export async function publishPdf({ title, bytes, pages, thumb, access }, onProgress) {
   const data = toBase64(bytes);
-  const { documentId, chunkSize } = await createDocument({ title, length: data.length, pages, thumb });
+  const { documentId, chunkSize } = await createDocument({ title, length: data.length, pages, thumb, ...access });
   try {
     const count = Math.ceil(data.length / chunkSize);
     for (let index = 0; index < count; index++) {
