@@ -3,7 +3,7 @@
 
 export const QUESTION_TYPES = ['single', 'multiple', 'true_false', 'multi_true_false', 'essay', 'dropdown', 'short_answer'];
 /** The only question fields a student may receive; everything else (answer keys, explanations) stays secret. */
-export const PUBLIC_QUESTION_FIELDS = ['type', 'content', 'options', 'scoringMethod', 'choices', 'answerKind', 'units', 'points', 'creditSteps', 'sharedLines', 'allowExpression'];
+export const PUBLIC_QUESTION_FIELDS = ['type', 'content', 'options', 'scoringMethod', 'choices', 'answerKind', 'units', 'points', 'creditSteps', 'sharedLines', 'allowExpression', 'check', 'pending'];
 // With a fixed page layout, omit unredacted OCR and crops from the answer sheet.
 export function sheetQuestions(questions, paper) {
   return questions.map((q,i) => {
@@ -99,8 +99,10 @@ export function scorePlanError(questions) {
         return 'Tỉ lệ điểm đúng sai phải tăng dần và kết thúc ở 100%.';
     }
   }
+  // Understanding checks (q.check) are never scored and carry no points.
+  if (questions.some(q => q?.check !== undefined && q.points !== undefined)) return 'Câu xác minh hiểu bài không tính điểm. Hãy bỏ điểm của câu xác minh.';
   if (!questions.some(q => q?.points !== undefined)) return '';
-  const graded = questions.filter(q => q?.type !== 'essay');
+  const graded = questions.filter(q => q?.type !== 'essay' && q?.check === undefined);
   if (!graded.length || graded.some(q => !Number.isFinite(q?.points) || q.points <= 0 || q.points > 10) ||
       questions.some(q => q?.type === 'essay' && q.points !== undefined))
     return 'Mỗi câu chấm tự động cần có điểm lớn hơn 0. Tự luận được chấm riêng.';
@@ -213,8 +215,9 @@ export function scoreQuestion(q, ans) {
 /** Score out of 10 for already-validated questions. */
 export function scoreAnswers(questions, answers = {}) {
   let correct = 0, gradable = 0, earned = 0;
-  const weighted = questions.some(q => q.points !== undefined);
+  const weighted = questions.some(q => q.points !== undefined && q.check === undefined);
   questions.forEach((q, i) => {
+    if (q.check !== undefined) return; // understanding checks are reported separately
     const points = scoreQuestion(q, answers[i]);
     if (points === null) return;
     gradable++;

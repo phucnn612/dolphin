@@ -443,3 +443,6 @@
   .trial-paper section { break-inside: avoid; }
   .trial-paper::backdrop { background: none; }
 }
+
+/* Long question lists: the browser skips layout and paint for cards far off screen. */
+@media screen { .offscreen-skip { content-visibility: auto; contain-intrinsic-size: auto 320px; } }

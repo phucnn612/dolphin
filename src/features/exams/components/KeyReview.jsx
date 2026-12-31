@@ -51,7 +51,7 @@ export default function KeyReview({examId,submissions,refresh}){
         return results;
     }
     async function inspect(){
-        const key=decode(data.keys[index].type,value);
+        const key=data.keys[index].computed ? data.keys[index].key : decode(data.keys[index].type,value);
         const edit=JSON.stringify(key)===JSON.stringify(data.keys[index].key)?null:{index,key};
         const results=await calculate('preview',data.version,edit);
         setPreview({edit,results});
@@ -72,9 +72,11 @@ export default function KeyReview({examId,submissions,refresh}){
                 <p>Phiên bản {data.version} · Nhập A, B hoặc A,C cho câu chọn nhiều, ĐSSĐ cho đúng sai. Dùng | để tách đáp án ngắn. Danh sách thả xuống dùng chữ cái theo thứ tự gốc.</p>
                 <div className="action-row">
                     <select aria-label="Câu gốc" value={index} onChange={e=>choose(+e.target.value)}>
-                        {data.keys.map(({type,key},i)=>type!=='essay'&&<option key={i} value={i}>Câu {i+1} · {display(type,key)}</option>)}
+                        {data.keys.map(({type,key,computed},i)=>type!=='essay'&&<option key={i} value={i}>Câu {i+1} · {computed ? 'Theo công thức' : display(type,key)}</option>)}
                     </select>
-                    <input aria-label="Đáp án mới" value={value} onChange={e=>{setPreview(null);setValue(e.target.value);}}/>
+                    {data.keys[index].computed
+                        ? <span>Đáp án được tính theo công thức của từng mã đề. Để đổi công thức, hãy sửa đề gốc và xuất bản lại.</span>
+                        : <input aria-label="Đáp án mới" value={value} onChange={e=>{setPreview(null);setValue(e.target.value);}}/>}
                     <button type="button" onClick={()=>run(inspect)}>Xem trước thay đổi điểm</button>
                 </div>
                 {preview&&<>
@@ -83,7 +85,7 @@ export default function KeyReview({examId,submissions,refresh}){
                     <button type="button" onClick={()=>run(apply)}>Xác nhận và chấm lại</button>
                 </>}
                 {data.history.map(h=><p key={h.version}>{new Date(h.at).toLocaleString('vi-VN')} · Câu {h.index+1} · {display(data.keys[h.index].type,h.before)} → {display(data.keys[h.index].type,h.after)}{' '}
-                    <button type="button" onClick={()=>choose(h.index,data,h.before)}>Dùng lại đáp án cũ</button></p>)}
+                    <button type="button" disabled={data.keys[h.index].computed} onClick={()=>choose(h.index,data,h.before)}>Dùng lại đáp án cũ</button></p>)}
             </>}
         </fieldset>
         <p role="status">{note}</p>

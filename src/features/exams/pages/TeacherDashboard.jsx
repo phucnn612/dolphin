@@ -140,6 +140,13 @@ const isShortOptions = (options) => {
 };
 
 // --- TOGGLE SWITCH COMPONENT ---
+/** 1-based number of the main question an understanding check at `index` follows (null for the first). */
+const mainQuestionNumber = (questions, index) => {
+    let k = index - 1;
+    while (k >= 0 && questions[k]?.check) k--;
+    return k >= 0 ? k + 1 : null;
+};
+
 const ToggleSwitch = ({ enabled, onChange, label, description }) => (
     <div className="flex items-center justify-between py-3">
         <div className="flex items-start gap-3">
@@ -234,6 +241,9 @@ export default function TeacherDashboard() {
     const [examPassword, setExamPassword] = useState('');
     const [shuffleQuestions, setShuffleQuestions] = useState(true);
     const [shuffleOptions, setShuffleOptions] = useState(false);
+    const [personalVariants, setPersonalVariants] = useState(false);
+    const [verifyUnderstanding, setVerifyUnderstanding] = useState(false);
+    const [checksPerMain, setChecksPerMain] = useState(0);
     const [attemptLimit, setAttemptLimit] = useState(0);
     const [displayMode, setDisplayMode] = useState('all'); // 'all' | 'single' | 'group'
     const [pageSize, setPageSize] = useState(5);
@@ -357,7 +367,7 @@ export default function TeacherDashboard() {
         shuffleQuestions, shuffleOptions, displayMode, pageSize, allowBack, startDate,
         endDate, attemptLimit, reviewMode, reviewTime, accessType, allowedUsers,
         currentQText, manualType, options, correctAnswer, manualExplanation, scoringMethod,
-        shortAnswer, dropdown
+        shortAnswer, dropdown, personalVariants, verifyUnderstanding, checksPerMain
     }),[
         examTitle, duration, questions, examSecurityLevel, examAllowMobile, reviewSource,
         reviewWork, paperSource, paperWork, originalPaper, buildingPaper, previewQuestions,
@@ -365,7 +375,7 @@ export default function TeacherDashboard() {
         shuffleQuestions, shuffleOptions, displayMode, pageSize, allowBack, startDate,
         endDate, attemptLimit, reviewMode, reviewTime, accessType, allowedUsers,
         currentQText, manualType, options, correctAnswer, manualExplanation, scoringMethod,
-        shortAnswer, dropdown
+        shortAnswer, dropdown, personalVariants, verifyUnderstanding, checksPerMain
     ]);
     useEffect(()=>{
         if(!draftKey) return;
@@ -406,7 +416,7 @@ export default function TeacherDashboard() {
         shuffleQuestions:setShuffleQuestions, shuffleOptions:setShuffleOptions, displayMode:setDisplayMode, pageSize:setPageSize, allowBack:setAllowBack, startDate:setStartDate,
         endDate:setEndDate, attemptLimit:setAttemptLimit, reviewMode:setReviewMode, reviewTime:setReviewTime, accessType:setAccessType, allowedUsers:setAllowedUsers,
         currentQText:setCurrentQText, manualType:setManualType, options:setOptions, correctAnswer:setCorrectAnswer, manualExplanation:setManualExplanation, scoringMethod:setScoringMethod,
-        shortAnswer:setShortAnswer, dropdown:setDropdown
+        shortAnswer:setShortAnswer, dropdown:setDropdown, personalVariants:setPersonalVariants, verifyUnderstanding:setVerifyUnderstanding, checksPerMain:setChecksPerMain
         };
         for(const [key,set] of Object.entries(setters)) if(draftOffer[key]!==undefined) set(draftOffer[key]);
         if(draftOffer.reviewWork) setReviewIndex(draftOffer.reviewWork.index);
@@ -1012,6 +1022,13 @@ const deletePreview = (idx) => {
     setEditingPreviewIdx(null);
 };
 const updateQuestion = (idx, q) => setQuestions(prev => prev.map((x, i) => (i === idx ? q : x)));
+// Insert an understanding check right after its main question and open it for editing.
+const addCheckAfter = (idx) => {
+    if (originalPaper) return;
+    setPaperSource(prev => prev && {...prev,saved:null,entries:[...prev.entries.slice(0, idx + 1), null, ...prev.entries.slice(idx + 1)]});
+    setQuestions(prev => [...prev.slice(0, idx + 1), { type: 'single', content: '', options: ['', ''], correctAnswer: 0, check: 'next_step', checkApproved: false }, ...prev.slice(idx + 1)]);
+    setEditingQuestionIdx(idx + 1);
+};
 const deleteQuestion = (idx) => {
     if (originalPaper) return alert('Hãy bỏ chế độ đề nguyên bản trước khi thay đổi danh sách câu.');
     if (!window.confirm('Xóa câu hỏi này khỏi đề?')) return;
@@ -1116,6 +1133,9 @@ const handleSaveExam = async () => {
             password: examPassword.trim() || null,
             shuffleQuestions,
             shuffleOptions,
+            personalVariants: personalVariants && !originalPaper,
+            verifyUnderstanding: verifyUnderstanding && !originalPaper,
+            ...(verifyUnderstanding && !originalPaper && Number(checksPerMain) > 0 && { checksPerMain: Number(checksPerMain) }),
             attemptLimit: Number(attemptLimit),
             examFlow: {
                 mode: displayMode,
@@ -1683,7 +1703,7 @@ return (
                                                     );
                                                 }
                                                 return (
-                                                    <div key={idx} className="p-4 bg-gray-50 border border-gray-100 rounded">
+                                                    <div key={idx} className="offscreen-skip p-4 bg-gray-50 border border-gray-100 rounded">
                                                         <RecognitionInfo q={q} index={idx} entry={reviewSource?.entries[idx]} issues={previewIssues[idx]}/>
                                                         {/* Header row: number + type badge + type selector */}
                                                         <div className="flex flex-col xl:flex-row items-start justify-between gap-2 mb-2">
@@ -1850,7 +1870,8 @@ return (
                                                         <QuestionEditorCard question={q}
                                                             onChange={nq => updateQuestion(idx,nq)}
                                                             onDone={() => setEditingQuestionIdx(null)}
-                                                            onDelete={() => deleteQuestion(idx)}/>
+                                                            onDelete={() => deleteQuestion(idx)}
+                                                            mainNumber={originalPaper ? null : mainQuestionNumber(questions, idx)}/>
                                                     </div>;
                                                 }
                                                 const qType = q.type || 'single';
@@ -1861,12 +1882,14 @@ return (
                                                         onDragOver={e=>e.preventDefault()}
                                                         onDrop={e=>{e.preventDefault();const n=e.dataTransfer.getData('application/x-dolphin-question');
                                                             if(/^\d+$/.test(n)&&questions[+n]&&+n!==idx)moveQuestion(+n,idx);}}
-                                                        className="p-3 bg-white border border-gray-200 rounded flex items-start gap-3">
+                                                        className="offscreen-skip p-3 bg-white border border-gray-200 rounded flex items-start gap-3">
                                                         <MoveButtons index={idx} total={questions.length} onMove={moveQuestion} />
                                                         <div className="flex-1 min-w-0">
                                                             <div className="flex items-center gap-2 mb-1">
                                                                 <span className="text-xs font-black text-gray-500 shrink-0">Câu {idx + 1}</span>
                                                                 <span className={`text-[9px] font-black px-2 py-0.5 rounded border ${typeInfo.color}`}>{typeInfo.label}</span>
+                                                                {q.params && <span className="text-[9px] font-black px-2 py-0.5 rounded border bg-sky-50 text-sky-800 border-sky-200">Tham số</span>}
+                                                                {q.check && <span className="text-[9px] font-black px-2 py-0.5 rounded border bg-teal-50 text-teal-800 border-teal-200">Xác minh câu {mainQuestionNumber(questions, idx)}{q.checkApproved ? '' : ' · chưa duyệt'}</span>}
                                                                 <RecognitionInfo q={q} index={idx}/>
                                                                 {questionIssues[idx]?.length > 0 && (
                                                                     <span className="issue-badge" title={questionIssues[idx].join('\n')}>{questionIssues[idx][0]}</span>
@@ -1902,6 +1925,7 @@ return (
                                                         </div>
                                                         <div className="flex items-center gap-1 shrink-0">
                                                             <button type="button" onClick={() => setEditingQuestionIdx(idx)} className="text-[10px] font-bold px-2 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100">Sửa</button>
+                                                            {verifyUnderstanding && !originalPaper && !q.check && <button type="button" onClick={() => addCheckAfter(idx)} className="text-[10px] font-bold px-2 py-1 rounded bg-teal-50 text-teal-800 border border-teal-200" title="Thêm câu xác minh hiểu bài ngay sau câu này">+ Xác minh</button>}
                                                             <button type="button" onClick={() => deleteQuestion(idx)} className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa câu hỏi">Xóa</button>
                                                         </div>
                                                     </div>
@@ -2116,6 +2140,27 @@ return (
                                             label="Đảo đáp án"
                                             description="Xáo trộn vị trí các đáp án A, B, C, D."
                                         />
+                                        <ToggleSwitch
+                                            enabled={personalVariants}
+                                            onChange={setPersonalVariants}
+                                            label="Sinh biến thể đề riêng"
+                                            description={personalVariants ? 'Mỗi học sinh nhận dữ kiện riêng cho các câu có tham số; máy chủ tính đáp án và lưu biến thể để chấm lại, phúc khảo.' : 'Đang tắt: câu có tham số dùng giá trị mặc định giống nhau cho mọi học sinh.'}
+                                        />
+                                        <ToggleSwitch
+                                            enabled={verifyUnderstanding}
+                                            onChange={setVerifyUnderstanding}
+                                            label="Câu hỏi xác minh hiểu bài"
+                                            description={verifyUnderstanding ? 'Giao các câu xác minh đã duyệt ngay sau câu chính; không tính điểm, mỗi câu được cộng 1 phút. Kết quả lưu để giáo viên xem xét.' : 'Đang tắt: câu xác minh trong đề không được giao cho học sinh.'}
+                                        />
+                                        {verifyUnderstanding && <div className="py-2 flex items-center justify-between gap-3">
+                                            <label htmlFor="checks-per-main" className="text-sm text-gray-700">Số câu xác minh mỗi câu chính</label>
+                                            <select id="checks-per-main" value={checksPerMain} onChange={e => setChecksPerMain(Number(e.target.value))} className="px-2 py-1 border border-gray-200 rounded text-sm">
+                                                <option value={0}>Tất cả câu đã duyệt (tối đa 3)</option>
+                                                <option value={1}>Máy chủ chọn ngẫu nhiên 1 câu</option>
+                                                <option value={2}>Máy chủ chọn ngẫu nhiên 2 câu</option>
+                                                <option value={3}>Máy chủ chọn ngẫu nhiên 3 câu</option>
+                                            </select>
+                                        </div>}
                                         </>}
                                         <div className="py-3">
                                             <label className="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-2">

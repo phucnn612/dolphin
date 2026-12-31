@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createExamService } from '../examService.js';
+import { refuseDuringMonitoredAttempt } from '../importService.js';
 import { inspectMigration, migrateData } from '../migration.js';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Emulator required; refuses production.');
@@ -73,6 +74,33 @@ const unattended = await service.startAttempt(student, { examId: teacherExam });
 time = unattended.deadline + 1;
 await assert.rejects(service.finishExpiredAttempts(stranger, { examId: teacherExam }), { code: 'permission-denied' });
 assert.deepEqual((await service.finishExpiredAttempts(teacher, { examId: teacherExam })).closed.map(c => c.attemptId), [unattended.attemptId]);
+
+// Firestore must serialize concurrent opens of a monitored attempt.
+const strict = await service.publishExam(teacher, { ...examInput, securityLevel: 'strict', isAntiCheat: true });
+const writers = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+const open = pageId => service.startAttempt(student, { examId: strict.examId, password: examInput.password, pageId });
+const starts = await Promise.allSettled(writers.map(open));
+const winner = starts.findIndex(r => r.status === 'fulfilled');
+assert.notEqual(winner, -1);
+assert.equal(starts[1 - winner].reason.code, 'session-conflict');
+const first = starts[winner].value;
+assert.equal(first.sessionVersion, 1);
+assert.equal((await open(writers[winner])).sessionVersion, 1);
+const save = { attemptId: first.attemptId, fromPage: 0, pageId: writers[winner], answers: { 0: 1 }, revision: 1 };
+await service.saveAnswers(student, save);
+time += 46000;
+const next = await open(writers[1 - winner]);
+assert.equal(next.sessionVersion, 2);
+assert.deepEqual(next.userAnswers, save.answers);
+await assert.rejects(service.submitAttempt(student, save), { code: 'session-conflict' });
+await assert.rejects(refuseDuringMonitoredAttempt(db, student, time), { code: 'failed-precondition' });
+const completed = await service.submitAttempt(student, { ...save, pageId: writers[1 - winner] });
+await refuseDuringMonitoredAttempt(db, student, time);
+assert.equal(completed.score, 10);
+const recorded = (await db.collection('submissions').doc(first.attemptId).get()).data();
+assert.equal(recorded.recoveries, 1);
+assert.equal(recorded.cheatCount, 0);
+console.log('PASS: strict exclusive writer, session recovery and stale writer rejection');
 
 // Idempotent migration keeps historical points, hidden histories and keys private.
 await db.collection('exams').doc('migration-exam').set({ ...examInput, teacherId: teacher });

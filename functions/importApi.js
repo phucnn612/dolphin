@@ -2,7 +2,7 @@ import { ExamError } from './policy.js';
 import { ApiError } from './httpApi.js';
 
 // POST /api/import/<method>: same checks and error shape as the exam API (httpApi.js).
-export const IMPORT_METHODS = ['extractDocument'];
+export const IMPORT_METHODS = ['extractDocument', 'askAssistant'];
 
 const STATUS = {
   'invalid-argument': 400, 'failed-precondition': 400, unauthenticated: 401, 'permission-denied': 403,
@@ -19,7 +19,7 @@ export function createImportHttpHandler({ service, verifyUser, verifyAppCheck, l
     try {
       const uid = await verifyUser(headers.authorization);
       await verifyAppCheck(headers['x-firebase-appcheck']);
-      await service.rateLimit(uid);
+      await service.rateLimit(uid, name);
       const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
       return { status: 200, body: await service[name](uid, input) };
     } catch (error) {

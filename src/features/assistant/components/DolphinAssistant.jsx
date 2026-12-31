@@ -1,9 +1,10 @@
 import { lazy, Suspense, useState } from 'react';
+import { examActive, useExamActive } from '@/shared/utils/examActivity';
 
-// Loaded on first open: keeps the Gemini SDK out of the initial bundle.
 const ChatPanel = lazy(() => import('./ChatPanel'));
 
 export default function DolphinAssistant({ isOpen, onClose }) {
+  const examOpen = useExamActive();
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -16,6 +17,12 @@ export default function DolphinAssistant({ isOpen, onClose }) {
     const textToSend = forcedInput || input.trim();
     if (!textToSend || isLoading) return;
 
+    // A monitored attempt open in another tab: nothing is sent to the AI.
+    if (examActive()) {
+      setMessages(prev => [...prev, { sender: 'ai', text: 'Trợ lý AI tạm tắt trong khi bạn đang làm bài thi được giám sát.', time: getTimestamp() }]);
+      setInput('');
+      return;
+    }
     const userMessage = { sender: 'user', text: textToSend, time: getTimestamp() };
     const newMessages = [...messages, userMessage];
     
@@ -28,18 +35,14 @@ export default function DolphinAssistant({ isOpen, onClose }) {
       const response = await askGemini(newMessages);
       setMessages(prev => [...prev, { sender: 'ai', text: response, time: getTimestamp() }]);
     } catch (error) {
-      console.error("Gemini API Error:", error);
-      setMessages(prev => [...prev, { 
-        sender: 'ai', 
-        text: `Xin lỗi, mình gặp sự cố kỹ thuật. Bạn thử lại sau hoặc liên hệ Zalo 0328635738 nhé!`,
-        time: getTimestamp()
-      }]);
+      const text = error.code?.startsWith('functions/') ? error.message : 'Chưa kết nối được trợ lý AI. Bạn thử lại sau nhé.';
+      setMessages(prev => [...prev, { sender: 'ai', text, time: getTimestamp() }]);
     } finally {
       setIsLoading(false);
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || examOpen) return null;
   return (
     <Suspense fallback={<p role="status">Đang mở trợ lý…</p>}>
       <ChatPanel isOpen={isOpen} onClose={onClose} messages={messages}

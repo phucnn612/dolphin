@@ -36,7 +36,7 @@ export function PaperChoices({question,answer,index,onAnswer}) {
                 {letter.toLowerCase()}) {[true,false].map(v => <button key={String(v)} type="button"
                     aria-pressed={answer?.[i] === v} onClick={() => onAnswer(index,i,type,v)}>{v ? 'Đúng' : 'Sai'}</button>)}
             </div>;
-            return <button key={i} type="button" aria-pressed={type === 'multiple' ? !!answer?.includes(i) : answer === i}
+            return <button key={i} type="button" className={type === 'multiple' ? 'choice-multiple' : undefined} aria-pressed={type === 'multiple' ? !!answer?.includes(i) : answer === i}
                 onClick={() => onAnswer(index,i,type)}>{type === 'true_false' ? option : letter}</button>;
         })}
     </div>;

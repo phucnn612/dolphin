@@ -148,3 +148,136 @@ test('violation lists from storage or the server are cleaned before use', () => 
   assert.equal(formatAway(125000), '2 phút 5 giây');
   assert.equal(formatAway(null), 'không rõ thời gian');
 });
+
+import {strictGuard,shortcut,EDGE_DELAY,RIGHT_HOLD_MS,STILL_HOLD_MS} from '../src/features/exams/utils/strictGuard.js';
+
+function guarded(focus=true){
+  const win=new EventTarget(), doc=new EventTarget(), root=new EventTarget();
+  let handler,shield=false,delay=0;
+  Object.assign(win,{document:doc,innerWidth:960,innerHeight:620,PointerEvent:Event,
+    setTimeout:(fn,ms)=>{delay=ms;handler=fn;return 1;},clearTimeout:()=>{handler=null;}});
+  doc.documentElement=root;
+  root.setAttribute=()=>{shield=true;};root.removeAttribute=()=>{shield=false;};
+  const outside={current:false};
+  const harness=trackerHarness();
+  const holding={current:false};
+  const cleanup=strictGuard(win,{focus,countEveryLeave:!focus},harness.tracker,()=>{},outside,holding);
+  const send=(target,type,props={})=>{
+    const e=Object.assign(new Event(type,{cancelable:true}),props);
+    target.dispatchEvent(e);return e.defaultPrevented;
+  };
+  return {...harness,win,doc,root,cleanup,send,holding,delay:()=>delay,tick:()=>handler?.(),shield:()=>shield};
+}
+
+test('level 2 shields the window edge immediately and ignores internal, brief and touch leaves',()=>{
+  const {doc,root,send,shield,records,tick,delay,cleanup}=guarded();
+  send(doc,'pointerout',{pointerType:'mouse',relatedTarget:root});
+  send(root,'pointerleave',{pointerType:'touch'});tick();
+  assert.equal(shield(),false);
+  send(doc,'pointerout',{pointerType:'mouse',relatedTarget:null});
+  assert.equal(shield(),true);assert.equal(delay(),EDGE_DELAY);
+  send(doc,'pointermove',{clientX:20,clientY:25});tick();
+  assert.equal(records.length,0);
+  send(root,'pointerleave',{pointerType:'mouse'});tick();
+  assert.equal(records[0].code,'pointer');
+  cleanup();assert.equal(shield(),false);
+  send(root,'pointerleave');tick();assert.equal(shield(),false);
+});
+
+test('pointer capture beyond the viewport hides the exam without counting a stylus or simulated touch mouse',()=>{
+  const {doc,send,shield,records,tick,cleanup}=guarded();
+  send(doc,'pointermove',{pointerType:'pen',clientX:-5,clientY:24});
+  send(doc,'mousemove',{sourceCapabilities:{firesTouchEvents:true},clientX:-5,clientY:24});
+  assert.equal(shield(),false);
+  send(doc,'pointermove',{pointerType:'mouse',clientX:960,clientY:24});
+  assert.equal(shield(),true);
+  tick();assert.equal(records[0].code,'pointer');
+  cleanup();
+});
+
+test('blur locks immediately and does not double count an edge crossing or page suspension',()=>{
+  const {win,root,send,tick,records,wait,tracker,cleanup}=guarded();
+  send(root,'pointerleave');send(win,'blur');tick();send(win,'pagehide');
+  assert.equal(records.length,1);
+  assert.equal(records[0].code,'focus');
+  wait(4000);send(win,'pageshow');tracker.returned();
+  assert.equal(records[0].awayMs,4000);
+  cleanup();
+});
+
+test('a print preview or picture-in-picture event locks once without inventing time away',()=>{
+  const {win,doc,send,records,tracker,cleanup}=guarded();
+  send(win,'beforeprint');
+  send(win,'blur');
+  tracker.returned();
+  assert.equal(records.length,1);
+  assert.equal(records[0].code,'print');
+  assert.equal(records[0].awayMs,null);
+  tracker.resolve();
+  send(doc,'enterpictureinpicture');
+  assert.equal(records[1].code,'pip');
+  cleanup();
+  tracker.resolve();
+  send(win,'beforeprint');
+  assert.equal(records.length,2);
+});
+
+test('clipboard, drag and print are cancelled without blocking ordinary typing or mobile keyboards',()=>{
+  const {win,root,send,records,tracker,cleanup}=guarded(false);
+  send(root,'pointerleave',{pointerType:'touch'});send(win,'blur');
+  assert.equal(records.length,0);
+  for(const [type,props,code] of [['paste',{},'clipboard'],['drop',{},'drag'],['beforeinput',{inputType:'insertFromDrop'},'drag'],['keydown',{metaKey:true,key:'p'},'print']]){
+    assert.ok(send(win,type,props));assert.equal(records.at(-1).code,code);tracker.resolve();
+  }
+  assert.equal(shortcut({code:'KeyV',isComposing:true,ctrlKey:true}),'');
+  assert.equal(shortcut({code:'KeyP'}),'');
+  assert.equal(send(win,'beforeinput',{inputType:'insertText'}),false);
+  cleanup();assert.equal(send(win,'paste'),false);
+});
+
+test('right press immediately covers content, quick release cancels and long hold counts once',()=>{
+  const {win,send,tick,delay,shield,holding,records,cleanup}=guarded();
+  const props={button:2,pointerType:'mouse'};
+  assert.equal(send(win,'pointerdown',props),true);
+  assert.equal(shield(),true);
+  assert.equal(holding.current,true);
+  assert.equal(delay(),RIGHT_HOLD_MS);
+  assert.equal(RIGHT_HOLD_MS,1000);
+  assert.equal(send(win,'contextmenu'),true);
+  send(win,'pointerup',props);tick();
+  assert.equal(shield(),false);
+  assert.equal(records.length,0);
+  send(win,'pointerdown',props);send(win,'mousedown',props);
+  tick();send(win,'blur');send(win,'mouseup',props);
+  assert.deepEqual(records.map(v=>v.code),['rightHold']);
+  assert.equal(holding.current,false);
+  cleanup();
+  assert.equal(send(win,'mousedown',props),false);
+});
+
+test('cancel and unmount remove the shield; ordinary editing and dragging cause no hold event',()=>{
+  const {win,send,tick,delay,shield,records,cleanup}=guarded();
+  send(win,'pointerdown',{pointerType:'touch',button:2});tick();
+  send(win,'mousedown',{button:2});send(win,'pointercancel',{pointerType:'mouse'});tick();
+  assert.equal(shield(),false);
+  send(win,'mousedown',{button:0,clientX:10,clientY:20});
+  assert.equal(delay(),STILL_HOLD_MS);
+  send(win,'mousemove',{buttons:1,clientX:35,clientY:22});tick();
+  assert.equal(records.length,0);
+  send(win,'mousedown',{button:0});tick();
+  assert.equal(records[0].code,'longHold');
+  cleanup();
+  const other=guarded();
+  other.send(other.win,'mousedown',{button:2});other.cleanup();other.tick();
+  assert.equal(other.shield(),false);assert.equal(other.records.length,0);
+});
+
+test('capture key signals are deduplicated, with no raw keyboard text recorded',()=>{
+  const {win,send,records,cleanup}=guarded();
+  assert.ok(send(win,'keydown',{code:'PrintScreen'}));
+  assert.ok(send(win,'keyup',{key:'PrintScreen'}));
+  assert.equal(records.length,1);assert.equal(records[0].code,'captureKey');
+  assert.equal(shortcut({metaKey:true,shiftKey:true,code:'KeyS'}),'captureKey');
+  assert.equal(shortcut({isComposing:true,code:'KeyA'}),'');
+  cleanup();
+});

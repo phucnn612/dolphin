@@ -2,14 +2,10 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createServer} from 'vite';
+import {FIRESTORE_MOCK} from './helpers/firestoreMock.mjs';
 const {chromium} = createRequire(import.meta.url)(process.argv[2] || 'playwright');
-const mock = `
-export const db = {}, auth = {}, appCheck = null;
-export const collection=()=>({}), query=collection, where=collection, doc=collection,
-  updateDoc=collection, addDoc=collection, deleteDoc=collection, writeBatch=collection;
-export const getDocs=async()=>({docs:[],size:0,forEach:()=>{}});
-export const onSnapshot=()=>()=>{};
-`;
+// The app's Firestore and Firebase config are replaced; no network or account is used.
+const mock = FIRESTORE_MOCK;
 const mount = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
@@ -29,7 +25,8 @@ const server = await createServer({
     name:'ui-test',enforce:'pre',
     resolveId(id,importer) {
       if(id==='../services/examApi' && importer?.endsWith('StudentDashboard.jsx')) return '\0student-service';
-      if(id==='firebase/firestore'||id.replaceAll('\\','/').replace(/\.js$/, '').endsWith('/shared/config/firebase'))return '\0ui-db';
+      const path=id.replaceAll('\\','/').replace(/\.js$/, '');
+      if(id==='firebase/firestore'||path.endsWith('/shared/config/firebase')||path.endsWith('/shared/config/firestore'))return '\0ui-db';
     },
     load(id) {
       if(id==='\0ui-db')return mock;

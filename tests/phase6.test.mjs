@@ -73,7 +73,9 @@ test('export separates student files and answer workbook, no Excel formulas',asy
     assert.deepEqual(Object.keys(multi.files),['101.docx','102.docx','dap-an.xlsx']);
 });
 test('Gemini level classification accepts only bounded ordered results',async()=>{
-    const db={collection:()=>({doc:()=>({get:async()=>({data:()=>({role:'teacher'})})})})};
+    // No open attempts: the 2.2 exam guard queries attempts before any AI call.
+    const none={where:()=>none,select:()=>none,get:async()=>({docs:[]})};
+    const db={collection:()=>({doc:()=>({get:async()=>({data:()=>({role:'teacher'})})}),where:()=>none})};
     const service=createImportService(db,{generate:async()=>JSON.stringify({text:'1,3'})});
     assert.deepEqual(await service.extractDocument('user',{mode:'difficulty',stems:['A','B']}),{levels:[1,3]});
     await assert.rejects(service.extractDocument('user',{mode:'difficulty',stems:['A']}));

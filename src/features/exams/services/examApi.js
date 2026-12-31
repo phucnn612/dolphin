@@ -12,7 +12,7 @@ const call = name => async input => {
   let response;
   try {
     response = await fetch(`/api/exam/${name}`, {
-      method: 'POST', headers, body: JSON.stringify(input ?? {}), signal: AbortSignal.timeout(60000),
+      method: 'POST', headers, keepalive: input?.heartbeat === true, body: JSON.stringify(input ?? {}), signal: AbortSignal.timeout(60000),
     });
   } catch {
     throw apiError('unavailable', 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
@@ -36,3 +36,4 @@ export const deleteExam = call('deleteExam');
 export const updateExamSettings = call('updateExamSettings');
 export const manageKeys = call('manageKeys');
 export const recalculateSubmission = call('recalculateSubmission');
+export const reviewIntegrity = call('reviewIntegrity');

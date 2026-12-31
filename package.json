@@ -10,7 +10,14 @@
     "build": "vite build",
     "lint": "eslint .",
     "test:import": "node --test --test-concurrency=1 tests/import-corpus.test.mjs tests/import-input.test.mjs tests/rich-code.test.mjs tests/math-render.test.mjs && node tests/helpers/runBrowserChecks.mjs tests/question-types-import.browser.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "local:l21": "node scripts/local-l21.mjs",
+    "test:l21": "npm --prefix functions test && node --test --test-concurrency=1 tests/exam-security.test.mjs tests/exam-shield.test.mjs tests/behavior-tracker.test.mjs tests/integrity-report.test.mjs tests/watermark.test.mjs tests/understanding-check.test.mjs tests/browser-environment.test.mjs tests/exam-progress.test.mjs",
+    "test:l21:emulator": "firebase emulators:exec --project demo-dolphin-access --only firestore,auth \"node tests/secure-emulator.mjs\"",
+    "test:l22": "node --test --test-concurrency=1 tests/*.test.mjs functions/tests/*.test.js",
+    "test:l22:e2e": "firebase emulators:exec --project demo-dolphin-local --only firestore,auth \"node tests/l22-e2e.browser.mjs\"",
+    "local:l22": "node scripts/local-l21.mjs",
+    "test:l21:e2e": "firebase emulators:exec --project demo-dolphin-local --only firestore,auth \"node tests/l21-e2e.browser.mjs\""
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { before, after, test } from 'node:test';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, collection, getDoc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, orderBy, limit, getCountFromServer, Timestamp } from 'firebase/firestore';
+import { onSnapshot, doc, collection, getDoc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, orderBy, limit, getCountFromServer, Timestamp } from 'firebase/firestore';
 let env;
 const dbFor = uid => uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore();
 before(async () => {
@@ -10,9 +10,11 @@ before(async () => {
  await env.withSecurityRulesDisabled(async context => {
   const db=context.firestore();
   await setDoc(doc(db,'exams','exam-a'),{teacherId:'teacher-a',duration:5,questions:[{correctAnswer:1}]});
+  await setDoc(doc(db,'exams/exam-a/alerts/attempt-a'),{code:'rightHold',receivedAt:Timestamp.now()});
   await setDoc(doc(db,'submissions','submission-a'),{schemaVersion:2,teacherId:'teacher-a',studentId:'student-a',examId:'exam-a',score:5});
   await setDoc(doc(db,'submissions','legacy'),{teacherId:'teacher-a',studentId:'student-a',examSnapshot:[{correctAnswer:1}]});
   for(const path of ['examSecrets/exam-a','submissionSecrets/submission-a','attempts/attempt-a','attemptStates/state-a','apiLimits/limit-a']) await setDoc(doc(db,path),{teacherId:'teacher-a',studentId:'student-a',correctAnswer:1});
+  await setDoc(doc(db,'integrityReports','attempt-a'),{teacherId:'teacher-a',examId:'exam-a',level:2,log:[{kind:'violation',code:'focus',rx:1}]});
  });
 });
 after(async()=>{await env?.cleanup();});
@@ -76,4 +78,49 @@ test('profiles cannot grant roles or change identity, and friendship acceptance 
  batch.delete(doc(recipient,'friendRequests','request-fixture'));
  await assertSucceeds(batch.commit());
  await assertFails(setDoc(doc(dbFor('stranger'),'friendships','fake'),{userId:'stranger',friendId:'student-a',requestId:'request-fixture'}));
+});
+
+test('only the exam teacher can stream alerts and clients cannot publish them',async()=>{
+ const alerts = uid => query(collection(dbFor(uid),'exams/exam-a/alerts'),where('receivedAt','>=',Timestamp.fromMillis(1)),orderBy('receivedAt','desc'),limit(30));
+ const snapshot = await assertSucceeds(getDocs(alerts('teacher-a')));
+ assert.equal(snapshot.docs[0].data().code,'rightHold');
+ for (const uid of ['student-a','teacher-b',null]) await assertFails(getDocs(alerts(uid)));
+ for (const uid of ['student-a','teacher-a']) await assertFails(setDoc(doc(dbFor(uid),'exams/exam-a/alerts/fake'),{code:'rightHold'}));
+});
+
+test('a teacher listening on the submissions page receives a live server update', {timeout:12000}, async()=>{
+ const stream=query(collection(dbFor('teacher-a'),'exams/exam-a/alerts'),
+   where('receivedAt','>=',Timestamp.fromMillis(1)),orderBy('receivedAt','desc'),limit(30));
+ let stop,ready;
+ const connected=new Promise(resolve=>{ready=resolve;});
+ const delivered=new Promise((resolve,reject)=>{
+   stop=onSnapshot(stream,{includeMetadataChanges:true},snapshot=>{
+     if(snapshot.metadata.fromCache)return;
+     ready();
+     if(snapshot.docs.some(item=>item.id==='live'&&item.data().code==='captureKey'))resolve();
+   },reject);
+ });
+ try {
+   await Promise.race([connected,delivered]);
+   await env.withSecurityRulesDisabled(async ctx=>{
+     await setDoc(doc(ctx.firestore(),'exams/exam-a/alerts/live'),{code:'captureKey',receivedAt:Timestamp.now()});
+   });
+   await delivered;
+ } finally { stop(); }
+});
+
+test('monitoring reports are readable only by the responsible teacher and never writable from a client',async()=>{
+ await assertSucceeds(getDoc(doc(dbFor('teacher-a'),'integrityReports','attempt-a')));
+ for(const uid of ['student-a','teacher-b',null]) await assertFails(getDoc(doc(dbFor(uid),'integrityReports','attempt-a')));
+ await assertFails(getDocs(collection(dbFor('teacher-b'),'integrityReports')));
+ await assertSucceeds(getDocs(query(collection(dbFor('teacher-a'),'integrityReports'),where('teacherId','==','teacher-a'))));
+ for(const uid of ['teacher-a','student-a']) {
+  await assertFails(updateDoc(doc(dbFor(uid),'integrityReports','attempt-a'),{reviewedAt:Timestamp.now()}));
+  await assertFails(updateDoc(doc(dbFor(uid),'integrityReports','attempt-a'),{level:0}));
+  await assertFails(deleteDoc(doc(dbFor(uid),'integrityReports','attempt-a')));
+  await assertFails(setDoc(doc(dbFor(uid),'integrityReports','forged'),{teacherId:uid,level:0}));
+ }
+ await assertFails(updateDoc(doc(dbFor('teacher-a'),'exams/exam-a/alerts/attempt-a'),{level:0,reviewedAt:Timestamp.now()}));
+ await assertSucceeds(getDocs(query(collection(dbFor('teacher-a'),'exams','exam-a','alerts'),orderBy('receivedAt','desc'),limit(200))));
+ await assertFails(getDocs(query(collection(dbFor('student-a'),'exams','exam-a','alerts'),orderBy('receivedAt','desc'),limit(200))));
 });

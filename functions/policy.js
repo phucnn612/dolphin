@@ -1,5 +1,7 @@
 import { randomInt, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { PUBLIC_QUESTION_FIELDS, scorePlanError, questionProblem, answerShapeOk, scoreAnswers, shuffleQuestionOptions } from './questionTypes.js';
+import { variantFor, variantsProblem, seededRandom } from './variants.js';
+import { checksProblem, isCheck, pickChecks } from './checks.js';
 
 export class ExamError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -21,7 +23,7 @@ export function examInfo(exam) {
   return { ...pick(exam, ['title', 'teacherId', 'teacherName', 'duration', 'startDate', 'endDate', 'securityLevel', 'isAntiCheat', 'allowMobile', 'attemptLimit', 'examFlow', 'accessType', 'reviewSettings']),
     questionCount: exam.questionCount ?? exam.questions?.length ?? 0, hasPassword: !!exam.hasPassword };
 }
-const VIOLATION_CODES = ['hidden', 'focus', 'fullscreen', 'screens'];
+const VIOLATION_CODES = ['rightHold', 'longHold', 'captureKey', 'hidden', 'focus', 'fullscreen', 'screens', 'pointer', 'clipboard', 'print', 'drag', 'shortcut', 'pip', 'tamper'];
 /** Student-reported violations [{ code, at, awayMs }]: invalid entries dropped, at most 200. */
 export function sanitizeViolations(list) {
   if (!Array.isArray(list)) return [];
@@ -67,6 +69,18 @@ export function validateQuestions(questions) {
     if (problem) fail('invalid-argument', 'Phương án hoặc đáp án không hợp lệ.');
   });
 }
+/** Understanding checks follow a main question, carry no points and, when enabled, are approved. */
+export function validateChecks(questions, enabled, perMain = 0) {
+  const problem = checksProblem(questions, enabled, perMain);
+  if (problem) fail('invalid-argument', problem);
+}
+/** Parameterised questions must generate valid, distinct data before publication. */
+export function validateVariants(questions) {
+  questions.forEach((q, i) => {
+    const problem = variantsProblem(q, 'publish:' + i);
+    if (problem) fail('invalid-argument', 'Câu ' + (i + 1) + ': ' + problem);
+  });
+}
 function shuffle(values, random = randomInt) {
   const copy = [...values];
   for (let i = copy.length - 1; i > 0; i--) { const j = random(i + 1); [copy[i], copy[j]] = [copy[j], copy[i]]; }
@@ -89,8 +103,24 @@ export function validatePaper({ originalPaper, questions, shuffleQuestions, shuf
   return {pages,starts};
 }
 
-export function attemptQuestions(exam, questions, random = randomInt) {
-  let result = structuredClone(questions);
+/**
+ * The attempt's own copy: parameterised questions instantiated (drawn from `seed` when the
+ * teacher enabled personal variants), understanding checks kept only when enabled, then the
+ * existing question and option shuffles. Stored on the attempt, so resuming never redraws.
+ */
+export function attemptQuestions(exam, questions, random = randomInt, seed = '') {
+  const enabled = structuredClone(questions).filter(q => !q.check || exam.verifyUnderstanding === true);
+  // The server picks each attempt's checks from the approved pool, with the attempt's own seed.
+  const picked = pickChecks(enabled, exam.verifyUnderstanding === true ? exam.checksPerMain || 0 : 0, seededRandom(seed + ':checks'));
+  let mainValues = {};
+  let result = picked.map(q => {
+    const copy = variantFor(q, { personal: exam.personalVariants === true, seed: seed + ':' + (q.sourceId ?? ''),
+      avoid: q.check === 'equivalent' ? mainValues : undefined,
+      fixed: q.check && q.params?.inherit === true ? mainValues : {} });
+    // A check that inherits uses the data its main question received.
+    if (!q.check) mainValues = copy.variant?.values || {};
+    return copy;
+  });
   if (exam.shuffleQuestions) {
     // Shuffle contiguous units within each section. Pinned units split a
     // section into runs so even unequal group lengths cannot move a pin.
@@ -104,6 +134,8 @@ export function attemptQuestions(exam, questions, random = randomInt) {
       const q=result[i], start=i++;
       if (q.section !== section) { flush(); section=q.section; }
       while (q.group && i<result.length && result[i].section===section && result[i].group===q.group && result[i].groupBatch===q.groupBatch) i++;
+      // A main question and its understanding checks move together.
+      while (i<result.length && isCheck(result[i])) i++;
       const unit=result.slice(start,i);
       if (unit.some(x=>x.fixedQuestion)) { flush(); ordered.push(...unit); }
       else units.push(unit);

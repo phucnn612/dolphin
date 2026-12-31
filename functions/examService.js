@@ -1,35 +1,161 @@
+import { monitored, startIndex, nextIndex, answersToSave, examForStudent, pageCount, revealedChecks } from './strictDelivery.js';
 import { mediaService, attachMedia, sweepMedia } from './examMedia.js';
 import { identify, alignKeys, keyManager } from './keyManager.js';
 import { sheetQuestions } from './questionTypes.js';
 import { createHash } from 'node:crypto';
-import { id, fail, pick, examInfo, publicQuestions, publicDictionary, passwordHash, validateQuestions, validatePaper, attemptQuestions, validateAnswers, gradeExam, millis, reviewAllowed, authorizeStart, mergeViolations } from './policy.js';
+import { id, fail, pick, examInfo, publicQuestions, passwordHash, validateQuestions, validateVariants, validateChecks, validatePaper, attemptQuestions, gradeExam, millis, reviewAllowed, authorizeStart, mergeViolations } from './policy.js';
+import { SESSION, CHECKS } from './monitorConfig.js';
+import { isCheck, deliveredCount, checkResults, finalization } from './checks.js';
+import { sanitizeBehavior, sanitizeEnv, mergeBehavior, detectGap, appendTimeline, violationEntries, alertDocument, attemptRisk, integrityReport, sweepIntegrity } from './integrity.js';
+
+// One active writer per monitored attempt. Firestore serializes competing claims.
+// The page identity is not an authentication credential. Ownership is checked separately.
+const LEASE_MS = SESSION.leaseMs;
+// Short, stable lookup label within one exam. Not an authorization token.
+const traceCode = attemptId => createHash('sha256').update('dolphin:mark:' + attemptId).digest('hex').slice(0, 12).toUpperCase();
+const NOTABLE = new Set(['v', 'gap', 'takeover']);
+
+/** What a claim did, for the server's own record: first open, same window, return after leaving, or another window. */
+function openingEvent(attempt, pageId, time) {
+  if (!attempt.sessionVersion) return { k: 'open', rx: time, s: 1 };
+  if (attempt.activePage === pageId) return { k: 'resume', rx: time, s: attempt.sessionVersion };
+  const s = attempt.sessionVersion + 1;
+  if (!attempt.activePage) return { k: 'reopen', rx: time, s };
+  const since = Number.isFinite(attempt.lastSeen) ? attempt.lastSeen : attempt.pageUntil - LEASE_MS;
+  return { k: 'takeover', rx: time, s, ms: Math.max(0, time - since) };
+}
+const sessionKey = pageId => createHash('sha256').update(String(pageId)).digest('hex').slice(0, 12);
+// Teachers may change supervision between visits. Keep the paper and original deadline.
+function withCurrentSecurity(attempt, exam) {
+  const settings = {
+    securityLevel: exam.securityLevel ?? (exam.isAntiCheat ? 'strict' : 'off'),
+    isAntiCheat: monitored(exam),
+    allowMobile: exam.allowMobile === true || exam.securityLevel === 'mobile',
+  };
+  return { ...attempt, exam: { ...attempt.exam, ...settings } };
+}
+
+function claim(attempt, input, time, opening = false) {
+  if (!monitored(attempt.exam)) {
+    if (!opening && input.pageId && attempt.sessionVersion)
+      fail('session-conflict', 'Chế độ thi đã thay đổi. Vui lòng mở lại bài thi.');
+    return {};
+  }
+  const pageId = input.pageId;
+  if (typeof pageId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(pageId))
+    fail('failed-precondition', 'Vui lòng tải lại trang để dùng phiên bản thi mới.');
+  if (attempt.activePage && attempt.activePage !== pageId && (!opening || attempt.pageUntil > time))
+    fail('session-conflict', 'Lượt thi đang mở ở cửa sổ hoặc thiết bị khác. Hãy lưu và thoát ở đó hoặc chờ 45 giây sau khi đóng rồi thử lại.');
+  if (!opening && attempt.activePage !== pageId)
+    fail('session-conflict', 'Phiên đã kết thúc. Hãy mở lại bài thi.');
+  const lease = { activePage: pageId, pageUntil: time + LEASE_MS };
+  if (opening && attempt.activePage !== pageId) {
+    // Only the immediately preceding writer can have pending local edits.
+    lease.sessionVersion = (attempt.sessionVersion || 0) + 1;
+    if (attempt.activePage) lease.recoveries = (attempt.recoveries || 0) + 1;
+  }
+  return lease;
+}
 
 export function createExamService(db, now = Date.now) {
   const ref = (collection, key) => db.collection(collection).doc(id(key));
   const stateId = (uid, examId) => createHash('sha256').update(JSON.stringify([uid, examId])).digest('hex');
   const requireDoc = snapshot => { if (!snapshot.exists) fail('not-found', 'Không tìm thấy dữ liệu.'); return snapshot.data(); };
   const owner = (exam, uid) => { if (exam.teacherId !== uid) fail('permission-denied', 'Bạn không phụ trách đề thi này.'); };
+  /**
+   * Monitoring fields for one request on a monitored attempt: new violations and server events
+   * join the timeline, the browser's aggregates are merged and the teacher's live alert is
+   * refreshed when something changed. The alert is one small, teacher-only document per attempt:
+   * never answers, keys, raw input, page identifiers or conclusions about the student.
+   */
+  const monitor = (tx, r, attempt, input, time, { violations, events = [], status = 'active', gaps = true, position = attempt.deliveryIndex }) => {
+    if (!monitored(attempt.exam)) return { fields: {}, risk: null, next: attempt };
+    const gap = gaps ? detectGap(attempt, time, input.pause) : null;
+    const questionAt = q => (Number.isInteger(q) && q >= 0 && q < pageCount(attempt) ? q
+      : Number.isInteger(attempt.deliveryIndex) ? attempt.deliveryIndex : null);
+    const entries = [...(gap ? [gap] : []), ...events.filter(e => e.k !== 'submit'),
+      ...violationEntries(attempt.violations || [], violations, input.violations, time, questionAt), ...events.filter(e => e.k === 'submit')];
+    // Reload keeps the writer lease, but the new document's counters restart at zero.
+    const epoch = (attempt.behaviorEpoch || 0) + (events.some(e => e.k === 'resume') ? 1 : 0);
+    const behavior = typeof input.pageId === 'string'
+      ? mergeBehavior(attempt.behavior, sessionKey(epoch ? input.pageId + ':' + epoch : input.pageId), sanitizeBehavior(input.behavior, pageCount(attempt)))
+      : attempt.behavior || null;
+    const next = { ...attempt, violations, ...appendTimeline(attempt, entries), behavior,
+      traceCode: traceCode(r.id), currentIndex: position,
+      lastSeen: events.some(event => event.auto) ? attempt.lastSeen ?? null : time };
+    const risk = attemptRisk(next);
+    const notable = entries.some(e => NOTABLE.has(e.k));
+    // Duration and the final reason can arrive on a later heartbeat. Refresh
+    // the existing event without appending a second incident or changing rx.
+    const completed = violations.some((v, i) => {
+      const old = attempt.violations?.[i];
+      return old && (v.awayMs !== old.awayMs || v.code !== old.code);
+    });
+    const elapsed = time - (attempt.presenceAt ?? 0);
+    const changedPosition = position !== attempt.presenceIndex && elapsed >= SESSION.positionMs;
+    const write = notable || completed || risk.level !== (attempt.alertLevel || 0) ||
+      events.length > 0 || attempt.presenceAt == null || elapsed >= SESSION.presenceMs || changedPosition;
+    if (write) {
+      const alert = ref('exams/' + id(attempt.examId) + '/alerts', r.id);
+      const summary = alertDocument(next, r.id, { risk, now: time, status });
+      if (events.length || notable || completed || attempt.presenceAt == null || risk.level !== attempt.alertLevel) {
+        tx.set(alert, summary, { merge: true });
+      } else {
+        // A heartbeat must never reset a review mark or the last incident's time.
+        tx.update(alert, pick(summary, ['lastSeen', 'currentNumber', 'currentKind', 'updatedAt']));
+      }
+    }
+    return {
+      risk, next,
+      fields: { timeline: next.timeline, timelineDropped: next.timelineDropped, lastSeen: next.lastSeen, behavior, behaviorEpoch: epoch,
+        ...(write && { presenceAt: time, presenceIndex: position ?? null }),
+        alertLevel: risk.level, alerted: !!attempt.alerted || notable },
+    };
+  };
   const publicAttempt = (attempt, attemptId) => ({
     attemptId, deadline: attempt.deadline, serverNow: now(), userAnswers: attempt.answers,
     cheatCount: attempt.cheatCount || 0, violations: attempt.violations || [], page: attempt.page || 0, maxPage: attempt.maxPage || 0,
-    revision: attempt.revision || 0,
+    revision: attempt.revision || 0, ...finalization(attempt),
+    ...(attempt.sessionVersion && { sessionVersion: attempt.sessionVersion }),
     studentName: attempt.studentName, attemptNumber: attempt.attemptNumber,
-    exam: { ...attempt.exam, questions: publicQuestions(attempt.questions), mathDictionary: publicDictionary(attempt.questions, attempt.mathDictionary) },
+    ...(monitored(attempt.exam) && {
+      watermark: (attempt.shortId && attempt.shortId !== 'N/A' ? String(attempt.shortId).slice(0, 20) : 'HS-' + attempt.studentId.slice(-6)) + ' · ' + traceCode(attemptId),
+      traceCode: traceCode(attemptId),
+    }),
+    exam: examForStudent(attempt),
   });
   /** Grade `answers` and record the submission; the attempt is closed in the same transaction. */
-  const recordSubmission = async (tx, r, attempt, { answers, violations, cheatCount, autoSubmitted = false }) => {
+  const recordSubmission = async (tx, r, attempt, { answers, violations, cheatCount, autoSubmitted = false, input = {}, time = now() }) => {
     if (attempt.questions[0]?.sourceId !== undefined) {
       const master = requireDoc(await tx.get(ref('examSecrets',attempt.examId)));
       if (master.keyVersion) attempt.questions = alignKeys(attempt.questions,master.questions);
     }
     const { score, correct, gradable } = gradeExam(attempt.questions, answers);
-    const result = { submissionId: r.id, score, correctCount: correct, gradable, expired: now() > attempt.deadline, ...(autoSubmitted && { autoSubmitted }) };
+    const result = { submissionId: r.id, score, correctCount: correct, gradable, expired: time > attempt.deadline, ...(autoSubmitted && { autoSubmitted }) };
+    let monitoring = {};
+    const checks = attempt.questions.some(isCheck) ? checkResults(attempt.questions, answers) : null;
+    if (monitored(attempt.exam)) {
+      const events = [];
+      // Nobody came back before the deadline: the silence up to the deadline is a gap.
+      if (autoSubmitted && attempt.activePage && Number.isFinite(attempt.lastSeen) && attempt.deadline - attempt.lastSeen > SESSION.gapMs)
+        events.push({ k: 'gap', rx: attempt.deadline, ms: attempt.deadline - attempt.lastSeen, cause: 'unknown' });
+      events.push({ k: 'submit', rx: time, ...(autoSubmitted && { auto: true }) });
+      const { fields, risk, next } = monitor(tx, r, attempt, input, time, { violations, events, status: 'submitted', gaps: !autoSubmitted });
+      tx.set(ref('integrityReports', r.id), integrityReport(next, r.id, { risk, now: time, checks }));
+      // The report now holds the record; the attempt keeps no monitoring detail.
+      monitoring = { ...fields, behavior: null, timeline: null };
+    } else if (checks) {
+      // Without monitoring the teacher-only report carries the understanding checks alone.
+      tx.set(ref('integrityReports', r.id), integrityReport(attempt, r.id, { risk: { level: 0, score: 0, reasons: [] }, now: time, checks }));
+    }
     tx.set(ref('submissions', r.id), { schemaVersion: 2, examId: attempt.examId, teacherId: attempt.teacherId, examTitle: attempt.exam.title,
       studentId: attempt.studentId, studentName: attempt.studentName, shortId: attempt.shortId, attemptNumber: attempt.attemptNumber,
-      score, correctCount: correct, totalQuestions: attempt.questions.length, cheatCount, violations,
-      submittedAt: new Date(now()), securityLevel: attempt.exam.securityLevel || 'off', ...(autoSubmitted && { autoSubmitted }) });
-    tx.set(ref('submissionSecrets', r.id), { teacherId: attempt.teacherId, ...(attempt.exam.originalPaper && { originalPaper: attempt.exam.originalPaper }), questions: attempt.questions, answers, mathDictionary: attempt.mathDictionary });
-    tx.update(r, { status: 'submitted', answers, result, violations, cheatCount });
+      score, correctCount: correct, totalQuestions: attempt.questions.filter(q => !isCheck(q)).length, cheatCount, violations,
+      ...(attempt.recoveries && { recoveries: attempt.recoveries }),
+      submittedAt: new Date(time), securityLevel: attempt.exam.securityLevel || 'off', ...(autoSubmitted && { autoSubmitted }) });
+    tx.set(ref('submissionSecrets', r.id), { teacherId: attempt.teacherId, ...(attempt.exam.originalPaper && { originalPaper: attempt.exam.originalPaper }),
+      ...(attempt.variant && { variant: attempt.variant }), questions: attempt.questions, answers, mathDictionary: attempt.mathDictionary });
+    tx.update(r, { status: 'submitted', answers, result, violations, cheatCount, ...monitoring });
     return result;
   };
   /** Time ran out and nobody submitted: submit the answers saved on the server. Null when still open or already submitted. */
@@ -73,7 +199,12 @@ export function createExamService(db, now = Date.now) {
     },
     async publishExam(uid, input) {
       validateQuestions(input.questions);
+      validateVariants(input.questions);
+      const checksPerMain = input.checksPerMain ?? 0;
+      validateChecks(input.questions, input.verifyUnderstanding === true, checksPerMain);
       const originalPaper = validatePaper(input);
+      if (originalPaper && input.questions.some(q => q.params !== undefined || q.check))
+        fail('invalid-argument', 'Đề nguyên bản không hỗ trợ câu tham số hoặc câu xác minh.');
       const questions = identify(originalPaper ? sheetQuestions(input.questions,originalPaper) : input.questions);
       if (!String(input.title || '').trim() || !Number.isFinite(input.duration) || input.duration <= 0 || input.duration > 1440) fail('invalid-argument', 'Tên đề hoặc thời lượng không hợp lệ.');
       if (!Number.isInteger(input.attemptLimit) || input.attemptLimit < 0) fail('invalid-argument', 'Giới hạn lượt thi không hợp lệ.');
@@ -82,13 +213,17 @@ export function createExamService(db, now = Date.now) {
       if (!['always', 'never', 'after_time'].includes(input.reviewSettings?.mode) || (input.reviewSettings.mode === 'after_time' && !millis(input.reviewSettings.time))) fail('invalid-argument', 'Thời điểm xem lại không hợp lệ.');
       const r = db.collection('exams').doc(), batch = db.batch();
       const metadata = pick(input, ['title', 'duration', 'startDate', 'endDate', 'securityLevel', 'isAntiCheat', 'allowMobile', 'shuffleQuestions', 'shuffleOptions', 'attemptLimit', 'examFlow', 'accessType', 'allowedUsers', 'reviewSettings']);
+      // Both options change what students receive only when the teacher turned them on.
+      metadata.personalVariants = input.personalVariants === true;
+      metadata.verifyUnderstanding = input.verifyUnderstanding === true;
+      if (metadata.verifyUnderstanding && checksPerMain) metadata.checksPerMain = checksPerMain;
       metadata.allowedUsers = input.accessType === 'restricted' ? await resolveRoster(input.allowedUsers) : [];
       // The phone switch only exists under Cấp 2; any other level stores it as off.
       metadata.allowMobile = metadata.securityLevel === 'strict' && metadata.allowMobile === true;
       const profile = requireDoc(await ref('users', uid).get());
       await attachMedia(db,batch,uid,r.id,questions,originalPaper,now);
       batch.set(r, { ...metadata, teacherId: uid, teacherName: profile.displayName || 'Giáo viên', schemaVersion: 2,
-        questionCount: input.questions.length, questions: publicQuestions(questions), hasPassword: !!input.password, createdAt: new Date(now()), archived: false });
+        hasOriginalPaper: !!originalPaper, questionCount: deliveredCount(input.questions, input.verifyUnderstanding === true, checksPerMain), questions: publicQuestions(questions), hasPassword: !!input.password, createdAt: new Date(now()), archived: false });
       batch.set(ref('examSecrets', r.id), { teacherId: uid, ...(originalPaper && { originalPaper }), questions, mathDictionary: originalPaper ? {} : input.mathDictionary || {}, passwordHash: passwordHash(input.password), imageDeleteUrls: input.imageDeleteUrls || [] });
       await batch.commit();
       if(db.getAll) await sweepMedia(db,now).catch(()=>{}); // best effort, publication already committed
@@ -104,9 +239,15 @@ export function createExamService(db, now = Date.now) {
         const closed = await closeIfExpired(state.activeId);
         if (closed) autoSubmitted = pick(closed, ['submissionId', 'score', 'correctCount', 'gradable']);
         const snap = closed ? null : await ref('attempts', state.activeId).get();
-        if (snap?.exists && snap.data().status === 'active') activeAttempt = publicAttempt(snap.data(), snap.id);
+        if (snap?.exists && snap.data().status === 'active') {
+          const active = withCurrentSecurity(snap.data(), exam);
+          activeAttempt = monitored(active.exam)
+            ? { attemptId: snap.id, studentName: active.studentName, deadline: active.deadline,
+                exam: pick(active.exam, ['securityLevel', 'isAntiCheat', 'allowMobile']) }
+            : publicAttempt(active, snap.id);
+        }
       }
-      return { ...examInfo(exam), submissionCount: state?.count || 0, activeAttempt, autoSubmitted };
+      return { ...examInfo(exam), hasOriginalPaper: !!exam.hasOriginalPaper || !!exam.questions?.[0]?.content?.startsWith('Câu gốc '), submissionCount: state?.count || 0, activeAttempt, autoSubmitted };
     },
     async startAttempt(uid, input) {
       const examRef = ref('exams', input.examId), stateRef = ref('attemptStates', stateId(uid, input.examId));
@@ -117,16 +258,49 @@ export function createExamService(db, now = Date.now) {
         if (exam.schemaVersion !== 2 || exam.archived) fail('failed-precondition', 'Đề thi chưa sẵn sàng.');
         if (state.activeId) {
           const existing = await tx.get(ref('attempts', state.activeId));
-          if (existing.exists && existing.data().status === 'active') return publicAttempt(existing.data(), existing.id);
+          if (existing.exists && existing.data().status === 'active') {
+            const previous = existing.data();
+            const active = withCurrentSecurity(previous, exam);
+            if (monitored(active.exam)) {
+              const time = now();
+              if (time > active.deadline) fail('failed-precondition', 'Lượt thi đã hết giờ. Hãy tải lại trang.');
+              const index = startIndex(active);
+              const event = openingEvent(active, input.pageId, time);
+              const lease = { ...claim(active, input, time, true), deliveryIndex: index, page: index };
+              const env = sanitizeEnv(input.env);
+              // A change of window is its own event; the silence before it is not a separate gap.
+              const { fields } = monitor(tx, ref('attempts', existing.id), { ...active, ...lease, ...(env && { env }) }, { pageId: input.pageId }, time,
+                { violations: active.violations || [], events: [event], gaps: event.k === 'resume' });
+              tx.update(ref('attempts', existing.id), { ...lease, exam: active.exam, ...fields, ...(env && { env }) });
+              Object.assign(active, lease);
+            } else if (monitored(previous.exam)) {
+              if (previous.presenceAt != null) tx.update(ref('exams/' + id(active.examId) + '/alerts', existing.id),
+                { status: 'stopped', updatedAt: new Date(now()) });
+              tx.update(ref('attempts', existing.id), { activePage: null, pageUntil: 0, deliveryIndex: null, exam: active.exam });
+            }
+            return publicAttempt(active, existing.id);
+          }
         }
         authorizeStart(exam, secrets, uid, input, now());
         if (exam.attemptLimit > 0 && state.count >= exam.attemptLimit) fail('resource-exhausted', 'Đã hết lượt làm bài.');
         validateQuestions(secrets.questions);
         const startedAt = now(), end = millis(exam.endDate);
+        const questions = attemptQuestions(exam, secrets.questions, undefined, createHash('sha256').update(input.examId + ':' + newRef.id).digest('hex'));
+        // Understanding checks add time instead of using the student's.
+        const checkBonusMs = questions.filter(isCheck).length * CHECKS.bonusMs;
         const attempt = { examId: input.examId, studentId: uid, teacherId: exam.teacherId, studentName: String(input.studentName || profile.displayName || '').trim().slice(0, 200),
-          shortId: profile.shortId || 'N/A', status: 'active', startedAt, deadline: Math.min(startedAt + exam.duration * 60000, end || Infinity),
+          shortId: profile.shortId || 'N/A', status: 'active', startedAt, deadline: Math.min(startedAt + exam.duration * 60000 + checkBonusMs, end || Infinity),
           attemptNumber: state.count + 1, exam: { ...examInfo(exam), ...(secrets.originalPaper && { originalPaper: secrets.originalPaper }) },
-          questions: attemptQuestions(exam, secrets.questions), mathDictionary: secrets.mathDictionary || {}, answers: {}, revision: 0 };
+          questions, mathDictionary: secrets.mathDictionary || {}, answers: {}, revision: 0, ...(checkBonusMs && { checkBonusMs }) };
+        if (attempt.questions.some(q => q.variant)) attempt.variant = { personal: exam.personalVariants === true, engine: 1 };
+        Object.assign(attempt, claim(attempt, input, startedAt, true));
+        if (monitored(attempt.exam)) {
+          const env = sanitizeEnv(input.env);
+          Object.assign(attempt, { deliveryIndex: 0, ...(env && { env }) });
+          const { fields } = monitor(tx, newRef, attempt, {}, startedAt,
+            { violations: [], events: [{ k: 'open', rx: startedAt, s: 1 }], gaps: false });
+          Object.assign(attempt, fields);
+        }
         tx.set(newRef, attempt);
         tx.set(stateRef, { count: state.count + 1, activeId: newRef.id });
         return publicAttempt(attempt, newRef.id);
@@ -135,17 +309,49 @@ export function createExamService(db, now = Date.now) {
     async saveAnswers(uid, input) {
       return db.runTransaction(async tx => {
         const r = ref('attempts', input.attemptId), attempt = requireDoc(await tx.get(r));
+        const time = now();
         if (attempt.studentId !== uid) fail('permission-denied', 'Lượt thi không thuộc tài khoản này.');
-        if (attempt.status !== 'active' || now() > attempt.deadline) fail('failed-precondition', 'Lượt thi đã nộp hoặc hết giờ.');
-        validateAnswers(attempt.questions, input.answers);
-        if (!Number.isInteger(input.revision) || input.revision <= (attempt.revision || 0)) return { saved: false, revision: attempt.revision || 0 };
+        if (attempt.status !== 'active' || time > attempt.deadline) fail('failed-precondition', 'Lượt thi đã nộp hoặc hết giờ.');
+        const lease = claim(attempt, input, time);
+        if (input.heartbeat === true && monitored(attempt.exam)) {
+          // Duplicate or late heartbeats are harmless: entries are appended once and aggregates only grow.
+          const violations = mergeViolations(attempt.violations, input.violations);
+          const { fields } = monitor(tx, r, attempt, input, time, { violations });
+          tx.update(r, { ...lease, ...fields, violations, cheatCount: Math.max(attempt.cheatCount || 0, violations.length) });
+          return { alive: true };
+        }
+        const strict = monitored(attempt.exam);
+        const moving = strict && input.nextPage !== undefined;
+        if (strict && !Number.isInteger(attempt.deliveryIndex))
+          fail('failed-precondition', 'Vui lòng tải lại để nhận trang đề hiện tại.');
+        if (strict && input.fromPage !== attempt.deliveryIndex) {
+          // A lost response must not skip another page when the student retries.
+          if (moving && input.nextPage === attempt.deliveryIndex) {
+            const violations = mergeViolations(attempt.violations, input.violations);
+            const { fields } = monitor(tx, r, attempt, input, time, { violations });
+            tx.update(r, { ...lease, ...fields, violations });
+            return { saved: true, revision: attempt.revision, ...finalization(attempt), exam: examForStudent(attempt), userAnswers: attempt.answers };
+          }
+          fail('failed-precondition', 'Trang đề đã thay đổi. Vui lòng mở lại bài.');
+        }
+        const answers = answersToSave(attempt, input);
+        if (!Number.isSafeInteger(input.revision) || input.revision <= (attempt.revision || 0)) return { saved: false, revision: attempt.revision || 0 };
         const total = attempt.questions.length;
-        const page = Math.max(0, Math.min(total - 1, Number(input.page) || 0));
+        const page = strict
+          ? moving ? nextIndex(attempt, input.nextPage) : attempt.deliveryIndex
+          : Math.max(0, Math.min(total - 1, Number(input.page) || 0));
         const violations = mergeViolations(attempt.violations, input.violations);
-        tx.update(r, { answers: input.answers, revision: input.revision, savedAt: now(), page,
-          maxPage: Math.max(page, attempt.maxPage || 0, Math.min(total - 1, Number(input.maxPage) || 0)),
+        const frozen = finalization(attempt, answers);
+        const leaving = input.leave === true && strict;
+        const { fields } = monitor(tx, r, attempt, input, time, { violations, position: page, status: leaving ? 'paused' : 'active', events: leaving ? [{ k: 'leave', rx: time }] : [] });
+        tx.update(r, { ...(leaving ? { activePage: null, pageUntil: 0 } : lease), ...fields,
+          answers, ...frozen, revision: input.revision, savedAt: time, page, ...(moving && { deliveryIndex: page }),
+          maxPage: strict ? Math.max(attempt.maxPage || 0, page) : Math.max(page, attempt.maxPage || 0, Math.min(total - 1, Number(input.maxPage) || 0)),
           violations, cheatCount: Math.max(attempt.cheatCount || 0, Math.min(10000, Number(input.cheatCount) || 0), violations.length) });
-        return { saved: true, revision: input.revision };
+        return { saved: true, revision: input.revision, ...frozen,
+          // The page is built from the answers just saved, so a check opens as soon as its main has an answer.
+          ...(moving && { exam: examForStudent({ ...attempt, answers, ...frozen, deliveryIndex: page }), userAnswers: answers }),
+          ...(!strict && revealedChecks({ ...attempt, answers, ...frozen }, input.pending)) };
       });
     },
     async submitAttempt(uid, input) {
@@ -153,12 +359,17 @@ export function createExamService(db, now = Date.now) {
         const r = ref('attempts', input.attemptId), attempt = requireDoc(await tx.get(r));
         if (attempt.studentId !== uid) fail('permission-denied', 'Lượt thi không thuộc tài khoản này.');
         if (attempt.status === 'submitted') return attempt.result;
+        const time = now();
+        claim(attempt,input,time);
         // Once expired, only answers received by the server before the deadline count.
-        const answers = now() <= attempt.deadline ? validateAnswers(attempt.questions, input.answers) : attempt.answers;
+        const inTime = time <= attempt.deadline;
+        if (inTime && monitored(attempt.exam) && (!Number.isInteger(attempt.deliveryIndex) || input.fromPage !== attempt.deliveryIndex))
+          fail('failed-precondition', 'Trang đề đã thay đổi. Vui lòng mở lại bài.');
+        const answers = inTime ? answersToSave(attempt, input) : attempt.answers;
         // A leave just before submitting may not have reached saveAnswers yet.
         const violations = mergeViolations(attempt.violations, input.violations);
         const cheatCount = Math.max(attempt.cheatCount || 0, Math.min(10000, Number(input.cheatCount) || 0), violations.length);
-        return recordSubmission(tx, r, attempt, { answers, violations, cheatCount });
+        return recordSubmission(tx, r, attempt, { answers, violations, cheatCount, input, time });
       });
     },
     /**
@@ -177,7 +388,30 @@ export function createExamService(db, now = Date.now) {
         const result = await closeIfExpired(doc.id);
         if (result) closed.push({ attemptId: doc.id, examId: result.examId, score: result.score });
       }
+      // Teachers open this page often enough to keep expired monitoring records bounded.
+      if (examId) await sweepIntegrity(db, now()).catch(() => {});
       return { closed };
+    },
+    /**
+     * The responsible teacher marks an attempt's monitoring record as reviewed. Nothing about
+     * the attempt, its score or the account changes; a later event shows as new after review.
+     */
+    async reviewIntegrity(uid, { examId, attemptId }) {
+      const examRef = ref('exams', examId);
+      const alertRef = ref('exams/' + id(examId) + '/alerts', attemptId), reportRef = ref('integrityReports', attemptId);
+      return db.runTransaction(async tx => {
+        const [examSnap, alertSnap, reportSnap] = await Promise.all([tx.get(examRef), tx.get(alertRef), tx.get(reportRef)]);
+        owner(requireDoc(examSnap), uid);
+        if (!alertSnap.exists && !reportSnap.exists) fail('not-found', 'Không có nhật ký giám sát cho lượt thi này.');
+        if (reportSnap.exists && (reportSnap.data().examId !== examId || reportSnap.data().teacherId !== uid))
+          fail('permission-denied', 'Bạn không phụ trách lượt thi này.');
+        const time = now();
+        const mark = data => ({ reviewedAt: new Date(time), reviewedLevel: data.level || 0,
+          reviewedTotal: data.logTotal ?? data.log?.length ?? 0 });
+        if (alertSnap.exists) tx.update(alertRef, mark(alertSnap.data()));
+        if (reportSnap.exists) tx.update(reportRef, mark(reportSnap.data()));
+        return { reviewedAt: time };
+      });
     },
     async getReview(uid, { submissionId }) {
       const sub = requireDoc(await ref('submissions', submissionId).get());

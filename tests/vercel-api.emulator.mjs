@@ -48,18 +48,20 @@ const info = await call('getExamInfo', { examId }, student.token);
 assert.equal(info.status, 200);
 assert.equal(info.body.allowMobile, true);
 
-const attempt = await call('startAttempt', { examId, studentName: 'Học sinh' }, student.token);
+// Cấp 2: one writer page per attempt, identified by a random page ID.
+const pageId = '33333333-3333-4333-8333-333333333333';
+const attempt = await call('startAttempt', { examId, studentName: 'Học sinh', pageId }, student.token);
 assert.equal(attempt.status, 200, JSON.stringify(attempt.body));
 assert.equal(JSON.stringify(attempt.body).includes('correctAnswer'), false, 'student never receives the answer key');
 
 const violations = [{ code: 'hidden', at: Date.now() - 50000, awayMs: 45000 }];
-const saved = await call('saveAnswers', { attemptId: attempt.body.attemptId, answers: { 0: 1 }, revision: 1, page: 0, maxPage: 0, cheatCount: 1, violations }, student.token);
+const saved = await call('saveAnswers', { attemptId: attempt.body.attemptId, pageId, fromPage: 0, answers: { 0: 1 }, revision: 1, page: 0, maxPage: 0, cheatCount: 1, violations }, student.token);
 assert.equal(saved.status, 200, JSON.stringify(saved.body));
 
-const stranger = await call('submitAttempt', { attemptId: attempt.body.attemptId, answers: { 0: 1 } }, teacher.token);
+const stranger = await call('submitAttempt', { attemptId: attempt.body.attemptId, pageId, fromPage: 0, answers: { 0: 1 } }, teacher.token);
 assert.equal(stranger.status, 403, 'another account cannot submit this attempt');
 
-const result = await call('submitAttempt', { attemptId: attempt.body.attemptId, answers: { 0: 1 }, cheatCount: 1, violations: [] }, student.token);
+const result = await call('submitAttempt', { attemptId: attempt.body.attemptId, pageId, fromPage: 0, answers: { 0: 1 }, cheatCount: 1, violations: [] }, student.token);
 assert.equal(result.status, 200, JSON.stringify(result.body));
 assert.equal(result.body.score, 10);
 const submission = (await db.collection('submissions').doc(result.body.submissionId).get()).data();
@@ -73,9 +75,20 @@ assert.equal(JSON.stringify(studentReview.body).includes('correctAnswer'), false
 const teacherReview = await call('getReview', { submissionId: result.body.submissionId }, teacher.token);
 assert.equal(teacherReview.body.submission.examSnapshot[0].correctAnswer, 1, 'the exam owner still reviews with the key');
 
-const expired = await call('saveAnswers', { attemptId: attempt.body.attemptId, answers: { 0: 0 }, revision: 2 }, student.token);
+const expired = await call('saveAnswers', { attemptId: attempt.body.attemptId, pageId, fromPage: 0, answers: { 0: 0 }, revision: 2 }, student.token);
 assert.equal(expired.status, 400);
 assert.equal(expired.body.error.code, 'failed-precondition', 'pages rely on this code after submit');
+
+// The teacher's monitoring record: server-timed, teacher-only, and reviewable through the API.
+const report = (await db.collection('integrityReports').doc(result.body.submissionId).get()).data();
+assert.equal(report.teacherId, teacher.uid);
+assert.ok(report.log.some(row => row.kind === 'violation' && row.code === 'hidden' && Number.isFinite(row.rx)), 'violations carry the server receive time');
+assert.ok(report.log.some(row => row.kind === 'submit'));
+assert.equal(JSON.stringify(report).includes('correctAnswer'), false);
+assert.equal((await call('reviewIntegrity', { examId, attemptId: result.body.submissionId }, student.token)).status, 403, 'students cannot mark reviews');
+const reviewed = await call('reviewIntegrity', { examId, attemptId: result.body.submissionId }, teacher.token);
+assert.equal(reviewed.status, 200, JSON.stringify(reviewed.body));
+assert.ok((await db.collection('integrityReports').doc(result.body.submissionId).get()).data().reviewedAt);
 
 console.log('Vercel exam API: all emulator checks passed');
 process.exit(0);

@@ -2,7 +2,8 @@ import { OriginalPaper } from '../components/OriginalPaper';
 import QuestionExplanation from '../components/QuestionExplanation';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { withTimeout } from '@/shared/utils/runtimeSafety';
-import { validateQuestions, scoreQuestion } from '../utils/examSafety';
+import { reviewGroups } from '../utils/reviewResults';
+import { validateQuestions } from '../utils/examSafety';
 import { TYPE_LABELS, hasOptionList, describeShortAnswer, formatShortAnswer, dropdownKey } from '../utils/questionEditing';
 import { ownsExam, accessErrorMessage } from '../utils/examAccess';
 import { useState, useEffect } from "react";
@@ -10,27 +11,6 @@ import { useParams, Link, useLocation, useNavigate } from "react-router-dom";
 import { getReview } from '../services/examApi';
 
 import RichTextRenderer from "@/shared/components/RichTextRenderer";
-
-/** Check correctness for any question type */
-function checkCorrect(q, studentAns) {
-    const type = q.type || 'single';
-    if (type === 'essay') return null; // not auto-gradable
-    if (type === 'short_answer' || type === 'dropdown') return scoreQuestion(q, studentAns) === 1;
-    if (type === 'multiple') {
-        const ca = Array.isArray(q.correctAnswer) ? [...q.correctAnswer].map(Number).sort((a, b) => a - b).join(',') : '';
-        const sa = Array.isArray(studentAns) ? [...studentAns].map(Number).sort((a, b) => a - b).join(',') : '';
-        return ca === sa && ca !== '';
-    }
-    if (type === 'multi_true_false') {
-        if (!Array.isArray(studentAns)) return false;
-        let correctStmts = 0;
-        for (let j = 0; j < q.options.length; j++) {
-            if (studentAns[j] === q.correctAnswer[j]) correctStmts++;
-        }
-        return correctStmts === q.options.length;
-    }
-    return studentAns != null && studentAns !== '' && Number(studentAns) === Number(q.correctAnswer);
-}
 
 /** Helper to determine if all options are short for grid rendering */
 function isShortOptions(options) {
@@ -125,14 +105,9 @@ export default function ReviewExam() {
         </div>
     );
 
-    const filteredQuestions = submission.examSnapshot
-        .map((q, i) => ({ ...q, originalIndex: i }))
-        .filter(q => {
-            if (filter === "all") return true;
-            const result = checkCorrect(q, submission.answers[q.originalIndex]);
-            if (result === null) return filter === "all"; // essays only in 'all'
-            return filter === "correct" ? result : !result;
-        });
+    const groups = reviewGroups(submission.examSnapshot, submission.answers);
+    const filteredQuestions = groups[filter];
+    const hasPartialCredit = groups.incorrect.some(q => q.reviewScore > 0);
 
     return (
         <div className="min-h-screen bg-[#f8fafc] py-10 px-6">
@@ -175,13 +150,13 @@ export default function ReviewExam() {
                         onClick={() => setFilter("correct")}
                         className={`flex-1 py-3 px-4 rounded font-black text-[11px] uppercase tracking-wider  ${filter === 'correct' ? 'bg-emerald-600 text-white  ' : 'text-gray-500 hover:bg-gray-50'}`}
                     >
-                        Câu đúng ({submission.correctCount})
+                        Câu đúng ({groups.correct.length})
                     </button>
                     <button
                         onClick={() => setFilter("incorrect")}
                         className={`flex-1 py-3 px-4 rounded font-black text-[11px] uppercase tracking-wider  ${filter === 'incorrect' ? 'bg-red-600 text-white  ' : 'text-gray-500 hover:bg-gray-50'}`}
                     >
-                        Câu sai ({submission.examSnapshot.length - submission.correctCount})
+                        {hasPartialCredit ? 'Chưa đúng hoàn toàn' : 'Câu sai'} ({groups.incorrect.length})
                     </button>
                 </div>
 
@@ -200,14 +175,14 @@ export default function ReviewExam() {
                             const typeInfo = TYPE_LABELS[qType] || TYPE_LABELS.single;
                             const isEssay = qType === 'essay';
                             const isMulti = qType === 'multiple';
-                            const result = checkCorrect(question, studentChoice);
+                            const result = question.reviewScore === null ? null : question.reviewScore === 1;
                             // Border/bg by result (essay = neutral)
                             const cardBorder = result === null
                                 ? 'border-gray-100'
                                 : result ? 'border-emerald-100 ' : 'border-red-100 ';
 
                             return (
-                                <div key={qIndex} className={`bg-white rounded p-8  border  ${cardBorder}`}>
+                                <div key={qIndex} className={`offscreen-skip bg-white rounded p-8  border  ${cardBorder}`}>
                                                                     <div className="flex justify-between items-center gap-2 mb-3 pb-2 border-b border-gray-100">
                                         <div className="flex items-center gap-2">
                                             <p className="text-[13px] font-bold text-gray-900">Câu&nbsp;{qIndex + 1}</p>
@@ -218,7 +193,7 @@ export default function ReviewExam() {
                                         <div className="shrink-0 flex items-center gap-2">
                                             {result === null ? (
                                                 <div className="flex items-center gap-1.5 text-gray-500 font-black bg-gray-50 px-3 py-1.5 rounded text-[10px] uppercase tracking-wider border border-gray-200">
-                                                     Tự luận
+                                                     {question.check ? 'Xác minh · không tính điểm' : 'Tự luận'}
                                                 </div>
                                             ) : result ? (
                                                 <div className="flex items-center gap-1.5 text-emerald-600 font-black bg-emerald-50 px-3 py-1.5 rounded text-[10px] uppercase tracking-wider border border-emerald-100">
@@ -226,7 +201,7 @@ export default function ReviewExam() {
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center gap-1.5 text-red-600 font-black bg-red-50 px-3 py-1.5 rounded text-[10px] uppercase tracking-wider border border-red-100">
-                                                     Sai
+                                                     {question.reviewScore > 0 ? 'Đúng một phần' : 'Sai'}
                                                 </div>
                                             )}
                                         </div>
@@ -369,7 +344,7 @@ export default function ReviewExam() {
                                                                 </div>
                                                             </div>
                                                         ) : (
-                                                            <div className={`option-badge shrink-0 w-8 h-8 flex items-center justify-center rounded-${isMulti ? 'md' : 'full'} border text-xs font-black  ${circleClass}`}>
+                                                            <div className={`option-badge shrink-0 w-8 h-8 flex items-center justify-center ${isMulti ? 'rounded' : 'rounded-full'} border text-xs font-black  ${circleClass}`}>
                                                                 {String.fromCharCode(65 + oIndex)}
                                                             </div>
                                                         )}

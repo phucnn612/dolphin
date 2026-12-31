@@ -93,7 +93,10 @@ try {
   await page.goto(server.resolvedUrls.local[0] + '__question-types-test');
   await page.waitForFunction(() => typeof window.runChecks === 'function');
   const result = await page.evaluate(() => window.runChecks());
-  assert.equal(result.checks, 17);
+  // Every expect(...) written in checks() must have run; counted from the source so adding a check cannot go stale.
+  const planned = (checks.toString().match(/\bexpect\(/g) || []).length;
+  assert.ok(planned >= 18);
+  assert.equal(result.checks, planned);
   console.log('Question type import checks passed:', result);
 } finally {
   await browser?.close();

@@ -1,7 +1,11 @@
 import { fail, id, gradeExam, validateQuestions } from './policy.js';
+import { checkResults, isCheck } from './checks.js';
+import { instantiate } from './variants.js';
 
 const stale = () => fail('failed-precondition', 'Đáp án hoặc bài nộp đã thay đổi. Hãy tải lại trước khi chấm.');
 const keyOf = q => q.type === 'short_answer' ? q.acceptedAnswers : q.correctAnswer;
+const hasFormula = q => (q.type === 'short_answer' && !!q.params?.answer) ||
+  (q.type === 'multi_true_false' && Array.isArray(q.params?.truth));
 const indices = values => values.map((_, i) => i);
 
 // Positions at publication are immutable private IDs within this exam.
@@ -18,10 +22,16 @@ export function identify(questions) {
 }
 
 export function alignKeys(rows, source) {
-  if (rows.length !== source.length || new Set(rows.map(q => q.sourceId)).size !== source.length) stale();
+  // An attempt holds every question unless understanding checks were left out of it.
+  const ids = new Set(rows.map(q => q.sourceId));
+  if (ids.size !== rows.length || rows.length > source.length || source.some(q => !ids.has(q.sourceId) && !q.check)) stale();
   return rows.map(q => {
-    const original = source[q.sourceId];
-    if (!original || original.sourceId !== q.sourceId || original.type !== q.type) stale();
+    const master = source[q.sourceId];
+    if (!master || master.sourceId !== q.sourceId || master.type !== q.type) stale();
+    // A parameterised question is rebuilt from the current master with the student's values,
+    // so a corrected key or option applies to that student's numbers.
+    const original = q.variant && master.params ? instantiate(master, q.variant.values) : master;
+    if (!original) stale();
     if (q.type === 'essay') return q;
     if (q.type === 'short_answer') return { ...q, acceptedAnswers: original.acceptedAnswers };
     const order = q.optionIds;
@@ -48,7 +58,7 @@ export function keyManager(db, ref, now) {
     if (action === 'open') {
       const recent = await tx.get(history.orderBy('version', 'desc').limit(30));
       return { version: current, history: recent.docs.map(d => d.data()),
-        keys: source.map(q => ({ type: q.type || 'single', key: keyOf(q) ?? null })) };
+        keys: source.map(q => ({ type: q.type || 'single', key: keyOf(q) ?? null, ...(hasFormula(q) && { computed: true }) })) };
     }
     if (current !== version) stale();
     const questions = source.slice();
@@ -56,6 +66,8 @@ export function keyManager(db, ref, now) {
       const { index, key } = edit;
       const q = source[index];
       if (!Number.isInteger(index) || !q || q.type === 'essay') fail('invalid-argument', 'Chọn câu tự chấm hợp lệ.');
+      // instantiate() derives acceptedAnswers on every draw, including regrades.
+      if (hasFormula(q)) fail('invalid-argument', 'Câu này tính đáp án theo công thức riêng của từng mã đề. Hãy sửa công thức trong đề gốc và xuất bản lại.');
       const field = q.type === 'short_answer' ? 'acceptedAnswers' : 'correctAnswer';
       const numeric = v => Number.isInteger(v) && v >= 0;
       if (q.type === 'multi_true_false' ? !Array.isArray(key) || !key.every(v=>typeof v==='boolean')
@@ -80,9 +92,19 @@ export function keyManager(db, ref, now) {
       if (sub?.examId !== examId || sub.teacherId !== uid || paper?.teacherId !== uid) stale();
       const rows=alignKeys(paper.questions,questions);
       const {score,correct}=gradeExam(rows,paper.answers);
-      return {r,s,a,attempt,rows,report:{id:key,previous:sub.score,score,correctCount:correct}};
+      // Keep verification in the same transaction as the new keys, without
+      // recreating reports that have already reached their retention limit.
+      let verification = null;
+      if (action === 'apply' && rows.some(isCheck)) {
+        const record = ref('integrityReports', key);
+        const data = (await tx.get(record)).data();
+        if (data?.teacherId === uid && data.examId === examId)
+          verification = { record, checks: checkResults(rows, paper.answers) };
+      }
+      return {r,s,a,attempt,rows,verification,report:{id:key,previous:sub.score,score,correctCount:correct}};
     }));
-    if (action==='apply') for (const {r,s,a,rows,report,attempt} of items) {
+    if (action==='apply') for (const {r,s,a,rows,report,attempt,verification} of items) {
+      if (verification) tx.update(verification.record, { checks: verification.checks });
       const grades={score:report.score,correctCount:report.correctCount};
       tx.update(r,{...grades,keyVersion:current});
       tx.update(s,{questions:rows,keyVersion:current});

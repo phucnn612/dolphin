@@ -1,7 +1,7 @@
 export default function RecognitionInfo({q,entry,issues,index}) {
     const info=[q.section && 'Phần '+q.section,q.group,q.fixedQuestion&&'Cố định câu',q.fixedOptions&&'Giữ thứ tự đáp án',q.num && q.num!==index+1 && 'Câu gốc '+q.num].filter(Boolean);
     const boxes=entry?.boxes||[];
-    const scores=[q.content,...q.options].map((value,i)=>{
+    const scores=[q.content,...(q.options ?? [])].map((value,i)=>{
         const found=boxes.filter(b=>b.field===i);
         const measured=found.map(b=>b.confidence).filter(Number.isFinite);
         if(!value || /\[(?:không đọc được|cần bổ sung)/i.test(value)) return 0;

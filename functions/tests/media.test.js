@@ -33,6 +33,15 @@ test('private images bind once and respect teacher, attempt and review access',a
   m.set('attempts/a',attempt);
   m.set('exams/e',exam);
   assert.equal((await get('s')).data,data);
+  const imageId=url.split('/').pop();
+  const strict={...attempt,exam:{securityLevel:'strict'},pageUntil:19,activePage:'writer',deliveryIndex:0,
+    questions:[{content:url},{content:'other'}]};
+  m.set('attempts/a',strict);
+  await assert.rejects(get('s'),{code:'permission-denied'});
+  assert.equal((await svc.getExamImage('s',{imageId,pageId:'writer'})).data,data);
+  strict.deliveryIndex=1;
+  await assert.rejects(svc.getExamImage('s',{imageId,pageId:'writer'}),{code:'permission-denied'});
+  m.set('attempts/a',attempt);
   await assert.rejects(get('s',hidden.url));
   attempt.status='submitted';
   await assert.rejects(get('s'));

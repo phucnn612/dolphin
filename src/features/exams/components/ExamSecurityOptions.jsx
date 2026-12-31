@@ -26,7 +26,7 @@ export default function ExamSecurityOptions({ value, onChange, allowMobile = fal
                                 <span id={`${id}-mobile`}>Cho phép điện thoại và máy tính bảng</span>
                                 <small id={`${id}-mobile-desc`}>
                                     {allowMobile
-                                        ? 'Đang bật: không kiểm tra màn hình phụ. Rời trang bài thi (kể cả khi có cuộc gọi đến) sẽ khóa bài và ghi nhận vi phạm kèm thời gian rời.'
+                                        ? 'Đang bật: kiểm tra màn hình phụ trên thiết bị hỗ trợ. Điện thoại không hỗ trợ sẽ dùng giám sát rời trang. Rời trang bài thi (kể cả khi có cuộc gọi đến) sẽ khóa bài và ghi nhận sự kiện kèm thời gian rời.'
                                         : 'Đang tắt: học sinh chỉ vào thi được bằng Chrome hoặc Edge trên máy tính.'}
                                 </small>
                             </div>

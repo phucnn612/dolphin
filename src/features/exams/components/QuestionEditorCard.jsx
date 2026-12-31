@@ -5,12 +5,14 @@ import { normalizeExplanation } from '@/shared/utils/richText';
 import { TYPE_OPTIONS, convertQuestionType, hasOptionList } from '../utils/questionEditing';
 import ShortAnswerEditor from './ShortAnswerEditor';
 import DropdownEditor from './DropdownEditor';
+import VariantEditor from './VariantEditor';
+import CheckEditor from './CheckEditor';
 
 /**
  * Edits one question in place: content, type, options (rich text), correct answer, explanation.
  * Fully controlled – parent passes `question` and receives the updated object via `onChange`.
  */
-export default function QuestionEditorCard({ question, onChange, onDone, onDelete }) {
+export default function QuestionEditorCard({ question, onChange, onDone, onDelete, mainNumber = null }) {
     const q = question;
     const type = q.type || 'single';
     const options = q.options || [];
@@ -134,6 +136,9 @@ export default function QuestionEditorCard({ question, onChange, onDone, onDelet
                     )}
                 </div>
             )}
+
+            <VariantEditor question={q} onChange={onChange} />
+            <CheckEditor question={q} onChange={onChange} mainNumber={mainNumber} />
 
             <details open={explanationOpen} onToggle={(e) => setExplanationOpen(e.currentTarget.open)} className="text-xs">
                 <summary className="cursor-pointer text-gray-500 font-bold select-none">Giải thích (không bắt buộc)</summary>

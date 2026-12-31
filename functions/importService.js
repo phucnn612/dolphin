@@ -1,5 +1,18 @@
 import { createHash } from 'node:crypto';
 import { fail } from './policy.js';
+import { monitored } from './strictDelivery.js';
+
+/**
+ * Dolphin's AI features are off for an account while it has a monitored (Cấp 2) attempt open,
+ * whatever its role: exam content cannot be sent to Dolphin's AI during the exam.
+ */
+export async function refuseDuringMonitoredAttempt(db, uid, time) {
+  // Only read the fields needed to cover every active attempt, even with older unfinished papers.
+  const open = await db.collection('attempts').where('studentId', '==', uid).where('status', '==', 'active')
+    .select('exam.securityLevel', 'exam.isAntiCheat', 'deadline').get();
+  if (open.docs.some(doc => { const a = doc.data(); return a.deadline > time && monitored(a.exam); }))
+    fail('failed-precondition', 'Chức năng AI của Dolphin tạm tắt khi tài khoản đang làm bài thi được giám sát.');
+}
 
 // AI extraction for documents the deterministic importer cannot read (scanned PDFs, photos).
 // The model only proposes text in Dolphin's exam format: the browser parses it with the normal
@@ -45,24 +58,53 @@ export const EXTRACT_PROMPT = [
   'Trả về JSON: {"text": "<toàn bộ đề>", "warnings": ["<điều giáo viên cần kiểm tra, ví dụ trang mờ>"]}',
 ].join('\n');
 
-/**
- * @param {FirebaseFirestore.Firestore} db
- * @param {{ generate: (input: { mimeType: string, data: string, prompt: string }) => Promise<string> }} model
- */
+// Accept only recent text turns. The model and its system instruction are server-owned.
+function assistantContents(messages) {
+  if (!Array.isArray(messages) || !messages.length || messages.length > 21 || messages.at(-1)?.sender !== 'user')
+    fail('invalid-argument', 'Hãy nhập câu hỏi cho trợ lý.');
+  const contents = [];
+  let size = 0;
+  for (const turn of messages) {
+    if (!['ai', 'user'].includes(turn?.sender) || typeof turn.text !== 'string' || !turn.text.trim())
+      fail('invalid-argument', 'Tin nhắn không hợp lệ.');
+    size += turn.text.length;
+    if (size > 48000 || (turn.sender === 'user' && turn.text.length > 8000))
+      fail('invalid-argument', 'Nội dung quá dài. Hãy rút gọn câu hỏi hoặc bắt đầu cuộc trò chuyện mới.');
+    const role = turn.sender === 'user' ? 'user' : 'model';
+    if (!contents.length && role === 'model') continue;
+    if (contents.at(-1)?.role === role) contents.at(-1).parts[0].text += '\n' + turn.text;
+    else contents.push({ role, parts: [{ text: turn.text }] });
+  }
+  return contents;
+}
+
 export function createImportService(db, model, now = Date.now) {
   return {
-    async rateLimit(uid) {
-      const key = createHash('sha256').update(`import:${uid}`).digest('hex');
+    async rateLimit(uid, name) {
+      const namespace = name === 'askAssistant' ? 'assistant' : 'import';
+      const key = createHash('sha256').update(`${namespace}:${uid}`).digest('hex');
       await db.runTransaction(async tx => {
         const r = db.collection('apiLimits').doc(key), snapshot = await tx.get(r), old = snapshot.data();
         const time = now(), sameWindow = old && time - old.windowStart < 60000;
-        if (sameWindow && old.count >= PER_MINUTE) fail('resource-exhausted', 'Bạn đã trích xuất nhiều lần liên tiếp. Vui lòng thử lại sau một phút.');
+        if (sameWindow && old.count >= PER_MINUTE) fail('resource-exhausted', 'Bạn đã gửi nhiều yêu cầu AI liên tiếp. Vui lòng thử lại sau một phút.');
         tx.set(r, { windowStart: sameWindow ? old.windowStart : time, count: sameWindow ? old.count + 1 : 1 });
       });
+    },
+    async askAssistant(uid, input) {
+      const contents = assistantContents(input.messages);
+      await refuseDuringMonitoredAttempt(db, uid, now());
+      let text;
+      try { text = await model.chat(contents); }
+      catch { fail('unavailable', 'Trợ lý AI hiện chưa sẵn sàng. Vui lòng thử lại sau.'); }
+      if (typeof text !== 'string' || !text.trim()) fail('unavailable', 'Trợ lý chưa trả lời được. Hãy thử lại.');
+      // A user can start an exam in another tab while the provider is responding.
+      await refuseDuringMonitoredAttempt(db, uid, now());
+      return { text };
     },
     async extractDocument(uid, input) {
       const profile = (await db.collection('users').doc(uid).get()).data();
       if (!['teacher', 'admin'].includes(profile?.role)) fail('permission-denied', 'Chỉ giáo viên mới dùng được trích xuất bằng AI.');
+      await refuseDuringMonitoredAttempt(db, uid, now());
       const { mimeType, data, mode = 'document' } = input;
       if (mode==='difficulty') {
         if(!Array.isArray(input.stems)||!input.stems.length||input.stems.length>100||

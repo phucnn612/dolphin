@@ -1,30 +1,32 @@
+import './StrictExam.css';
 import useExamSecurity from '../hooks/useExamSecurity';
-import { securityLevel, allowsMobile, effectiveMode, isMonitoredLevel, normalizeViolations } from '../utils/examSecurity';
+import useExamSession from '../hooks/useExamSession';
+import { GUARD, SESSION } from '../../../../functions/monitorConfig.js';
+import { createBehaviorTracker } from '../utils/behaviorTracker';
+import { claimWriterId, rememberWriterId, answerWriterQueries } from '../utils/writerIdentity';
+import { browserEnvironment } from '../utils/browserEnvironment';
+import BrowserReadiness from '../components/BrowserReadiness';
+import { lockedMains as finalMains, lockAnsweredMains } from '../../../../functions/checks.js';
+import { storedSecurity, securityLevel, allowsMobile, effectiveMode, isMonitoredLevel, normalizeViolations } from '../utils/examSecurity';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import QuestionView from '../components/QuestionView';
+import ExamQuestion from '../components/ExamQuestion';
+import QuestionGrid from '../components/QuestionGrid';
+import { isAnswered } from '../utils/isAnswered';
+import ExamWatermark from '../components/ExamWatermark';
 import useDocumentTitle from "@/shared/hooks/useDocumentTitle";
 
 import { OriginalPaper } from '../components/OriginalPaper';
 import { storageOperation } from '@/shared/utils/runtimeSafety';
-import { validateQuestions } from '../utils/examSafety';
+import { openDelivery, restoredAnswers, pendingChecks, applyReveal } from '../utils/examDelivery';
+import { ExamImageAccess } from '@/shared/components/ExamImageAccess';
 
 import { getExamInfo, startAttempt, saveAnswers, submitAttempt } from '../services/examApi';
 import { readExamProgress, removeExamProgress } from '../utils/examProgress';
 import { normalizeFlow, pageOf, pageStart, pageEnd, describeFlow } from '../utils/examFlow';
 
 // ── Helpers ──────────────────────────────────────────────
-/** Whether a question has been answered (any type) */
-function isAnswered(answer, type) {
-  if (type === 'essay') return typeof answer === 'string' && answer.trim() !== '';
-  if (type === 'short_answer') return typeof answer?.value === 'string' && answer.value.trim() !== '';
-  if (type === 'multiple') return Array.isArray(answer) && answer.length > 0;
-  if (type === 'multi_true_false' || type === 'dropdown') return Array.isArray(answer) && answer.some(v => v !== null && v !== undefined);
-  return answer !== undefined && answer !== null;
-}
-
-/** Typed answer of a short-answer question: the value plus a unit picked from the question's list. */
 /** Toggle index in a multiple-choice answer array */
 function toggleMultiple(prev, idx) {
   idx = Number(idx);
@@ -34,6 +36,14 @@ function toggleMultiple(prev, idx) {
   else arr.push(idx);
   return arr;
 }
+
+/** 1-based number of the main question an understanding check follows. */
+const mainNumber = (questions, i) => { let k = i - 1; while (k >= 0 && questions[k]?.check) k--; return k + 1; };
+
+const scrollToQuestion = (i) => {
+  const el = document.getElementById(`q-${i + 1}`);
+  if (el) el.scrollIntoView({ block: "start" }); // instant: smooth scrolling misses skipped cards
+};
 
 export default function TakeExam() {
   const { examId } = useParams();
@@ -52,6 +62,7 @@ export default function TakeExam() {
   const [autoSubmitted, setAutoSubmitted] = useState(null); // previous attempt submitted by the server when its time ran out
   const [deadline, setDeadline] = useState(null);
   const [userAnswers, setUserAnswers] = useState({});
+  const [confirmedMains, setConfirmedMains] = useState([]);
   const [timeLeft, setTimeLeft] = useState(0);
   const [cheatCount, setCheatCount] = useState(0);
   const [violations, setViolations] = useState([]); // [{ code, at, awayMs }] sent with the attempt
@@ -69,14 +80,19 @@ export default function TakeExam() {
   const [showConfirmSubmit, setShowConfirmSubmit] = useState(false);
   const [showConfirmExit, setShowConfirmExit] = useState(false);
   const [paperPage, setPaperPage] = useState(1);
+  const [turning, setTurning] = useState(false);
+  const [retryTurn, setRetryTurn] = useState(null);
+  const turningRef = useRef(false);
+  const [imageWriter, setImageWriter] = useState(null);
+  const [watermark, setWatermark] = useState('');
   const [page, setPage] = useState(0);         // current page (examFlow)
   const [maxPage, setMaxPage] = useState(0);    // furthest page reached – locks earlier pages when going back is off
   const [showConfirmNext, setShowConfirmNext] = useState(false);
   const scrollRef = useRef(null);
+  const examContentRef = useRef(null);
 
   useDocumentTitle(hasStarted ? "Dolphin | Đang làm bài thi..." : "Dolphin | Chuẩn bị thi");
 
-  const questionRefs = useRef([]);
   const isSubmittingRef = useRef(false);
   const attemptIdRef = useRef(null);
   const payloadRef = useRef(null);
@@ -89,64 +105,131 @@ export default function TakeExam() {
   const level = securityLevel(exam);
   const mode = effectiveMode(level, allowsMobile(exam));
   const monitored = isMonitoredLevel(mode);
+  const fromPage = exam?.delivery?.index;
 
-  // Violations are written to the device synchronously: a phone may suspend or close
-  // the tab right after the page is hidden, before React renders again.
   const violationsRef = useRef([]);
-  const violationsKey = `exam_violations_${examId}_${currentUser?.uid || 'anonymous'}`;
-  const storeViolations = useCallback((list) => {
+  const recordingIncident = useRef(false);
+  const progressKey = 'exam_progress_' + examId + '_' + (currentUser?.uid || 'anonymous');
+  const violationsKey = 'exam_violations_' + examId + '_' + (currentUser?.uid || 'anonymous');
+
+  const deliveryRef = useRef(null);
+  const examRef = useRef(null);
+  useLayoutEffect(() => { deliveryRef.current = fromPage; examRef.current = exam; });
+  // Cấp 2 only: per-question totals (no keystrokes, no pointer paths), sent with heartbeats.
+  const [behavior] = useState(() => createBehaviorTracker({ device: window.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'mouse' }));
+  const behaviorPayload = useCallback(() => (monitored && !behavior.empty() ? { behavior: behavior.snapshot() } : {}), [monitored, behavior]);
+  const examSession = useExamSession({
+    monitored, hasStarted, submissionAttempted, progressKey, contentRef: examContentRef, attemptIdRef, isSubmittingRef,
+    payload: () => ({ violations: violationsRef.current, ...behaviorPayload() }),
+  });
+  const { pageIdRef, sessionVersionRef, lastContactRef, pendingSyncRef, syncRetry, connection, setConnection, activeSession,
+    sessionError, canWrite, confirmSession, pulse, send, reset: resetSession } = examSession;
+
+  // A phone can suspend the tab before React renders again.
+  const storeViolations = useCallback(list => {
+    if (!canWrite()) return;
     violationsRef.current = list;
     setViolations(list);
-    storageOperation('setItem', violationsKey, JSON.stringify({ attemptId: attemptIdRef.current, list }));
-  }, [violationsKey]);
+    storageOperation('setItem', violationsKey, JSON.stringify({
+      attemptId: attemptIdRef.current, sessionVersion: sessionVersionRef.current, list,
+    }));
+  }, [violationsKey, canWrite, sessionVersionRef]);
   const report = useMemo(() => ({
     violation(record) {
       if (isSubmittingRef.current) return;
-      storeViolations([...violationsRef.current, { code: record.code, at: record.at, awayMs: null }]);
+      // Hide before any storage or network work. The tab may freeze before React commits.
+      examContentRef.current?.setAttribute('hidden', '');
+      recordingIncident.current = violationsRef.current.length < 200;
+      if (recordingIncident.current) {
+        // q: the question or page on screen, so the teacher's log names it. Never what was typed.
+        storeViolations([...violationsRef.current, { code: record.code, at: record.at, awayMs: null,
+          ...(Number.isInteger(deliveryRef.current) && { q: deliveryRef.current }) }]);
+      }
+      behavior.away('lock');
+      void pulse();
       setCheatCount(v => v + 1); setIsInterrupted(true); setSecurityMessage(record.message);
+    },
+    observe(kind, detail) {
+      if (kind === 'blocked') behavior.blocked(detail);
+      else if (kind === 'hold') behavior.hold();
+      else if (kind === 'activity') behavior.activity();
+      else if (kind === 'captureChord' || kind === 'foreign') behavior.note(kind, detail);
     },
     update(patch) {
       const list = violationsRef.current;
-      if (!list.length) return;
+      if (!list.length || !recordingIncident.current) return;
       const last = { ...list[list.length - 1] };
       if (patch.code) last.code = patch.code;
       if ('awayMs' in patch) last.awayMs = patch.awayMs;
       storeViolations([...list.slice(0, -1), last]);
       if (patch.message) setSecurityMessage(patch.message);
     },
-  }), [storeViolations]);
-  const security = useExamSecurity(mode, hasStarted, report);
+  }), [storeViolations, pulse, behavior]);
+  const security = useExamSecurity(mode, activeSession && !submissionAttempted, report);
+  // Behaviour: what is on screen, and when the paper is shielded or the session interrupted.
+  const viewKey = monitored && activeSession && !submissionAttempted && !turning && !retryTurn && exam?.delivery
+    ? JSON.stringify(exam.originalPaper ? { keys: [exam.delivery.index], types: ['page'] }
+      : { keys: exam.delivery.indices, types: exam.delivery.indices.map(i => exam.delivery.types[i]) }) : '';
+  useEffect(() => {
+    if (!viewKey) { behavior.hide(); return; }
+    const { keys, types } = JSON.parse(viewKey);
+    behavior.view(keys, types);
+  }, [viewKey, behavior]);
+  // Covers are told apart for the totals: pointer out of the window, window or page left, and
+  // covers held without leaving (right button, capture chord). Session states are tracked below.
+  useEffect(() => {
+    if (!monitored) return undefined;
+    const kinds = { pointer: ['away'], focus: ['blur', 'hidden', 'fullscreen', 'pip', 'screens'], cover: ['hold', 'capture'] };
+    return security.shield.subscribe(() => {
+      for (const [kind, reasons] of Object.entries(kinds)) {
+        if (reasons.some(reason => security.shield.has(reason))) behavior.away(kind); else behavior.back(kind);
+      }
+    });
+  }, [monitored, security.shield, behavior]);
+  useEffect(() => {
+    if (!monitored) return;
+    if (connection) behavior.away('offline'); else behavior.back('offline');
+  }, [monitored, connection, behavior]);
+  // A tab duplicated from this one asks before reusing this page's writer ID.
+  useEffect(() => (monitored && hasStarted ? answerWriterQueries(() => pageIdRef.current) : undefined), [monitored, hasStarted, pageIdRef]);
+  // Session states hide the paper through the same shield as monitoring events, each shown
+  // with its own message: lost window, submitted, time up, offline, page not received.
+  const timeUp = hasStarted && timeLeft <= 0;
+  useEffect(() => {
+    const { shield } = security;
+    if (!monitored || !hasStarted) { shield.clear(); return; }
+    shield.set('lost', connection === 'lost');
+    shield.set('offline', connection === 'offline');
+    shield.set('submitted', submissionAttempted);
+    shield.set('expired', timeUp);
+    shield.set('loading', !!retryTurn);
+  }, [monitored, hasStarted, connection, submissionAttempted, timeUp, retryTurn, security]);
   const { profile } = security;
   // Cấp 1 always needs fullscreen; the phone level only where the device has it (not iPhone).
   const fullscreenRequired = level === 'normal' || (monitored && profile.fullscreen);
   const screenVerificationRequired = profile.screens;
   const startInFlightRef = useRef(false);
-
-  // Anti-cheat: DevTools Console self-XSS warning
+  // Browser facts for the lobby check and the teacher's report (Cấp 2 only, read once).
+  const [browserEnv, setBrowserEnv] = useState(null);
   useEffect(() => {
-    if (!monitored) return;
-    const warningTitle = "⚠️ DỪNG LẠI!";
-    const warningTitleStyle = "color: #ff0000; font-size: 40px; font-weight: 800; font-family: sans-serif; text-shadow: 2px 2px 0px #000; padding: 10px;";
-
-    const warningDesc = "Đây là tính năng dành cho nhà phát triển (Developer Tools).\n\nNếu ai đó yêu cầu bạn sao chép và dán bất kỳ đoạn mã (code) nào vào đây để \"HACK ĐÁP ÁN\" hoặc \"XEM ĐÁP ÁN TRƯỚC\", ĐỪNG LÀM THEO! Đó là một trò lừa đảo.\n\nViệc dán code lạ vào Console có thể dẫn đến:\n1. Bị phát hiện gian lận và HỦY BỎ BÀI THI ngay lập tức.\n2. Bị đánh cắp thông tin đăng nhập tài khoản.\n3. Gửi các yêu cầu phá hoại lên hệ thống dưới danh nghĩa của bạn.\n\nHãy tập trung làm bài bằng chính năng lực của mình để đạt kết quả tốt nhất!";
-    const warningDescStyle = "color: #1e293b; font-size: 14px; font-weight: 600; font-family: sans-serif; line-height: 1.6; padding: 5px;";
-
-    const alertStyle = "color: #b91c1c; font-size: 16px; font-weight: 800; font-family: sans-serif; text-transform: uppercase;";
-
-    console.log(`%c${warningTitle}`, warningTitleStyle);
-    console.log(`%c${warningDesc}`, warningDescStyle);
-    console.log(`%c👉 MỌI HÀNH VI GIAN LẬN SẼ BỊ HỆ THỐNG GHI LẠI VÀ BÁO CÁO CHO GIÁO VIÊN!`, alertStyle);
-  }, [monitored]);
+    if (!monitored || hasStarted) return undefined;
+    let live = true;
+    browserEnvironment().then(env => { if (live) setBrowserEnv(env); }).catch(() => {});
+    return () => { live = false; };
+  }, [monitored, hasStarted]);
 
   // Fetch exam
   useEffect(() => {
     let active = true;
     const fetchExam = async () => {
       setPaperPage(1);
+      setImageWriter(null); setWatermark(''); setTurning(false); setRetryTurn(null); turningRef.current = false;
+      setIsInterrupted(false); resetSession(); behavior.reset();
+      setSyncMessage(''); setSecurityMessage('');
       setLoading(true); setLoadError(''); setExam(null);
       setSavedProgress(null); setProgressError('');
       setLegacyBackup(null);
-      setHasStarted(false); setUserAnswers({}); setSubmissionAttempted(false); setSubmitting(false); setPage(0); setMaxPage(0); setShowConfirmNext(false);
+      setHasStarted(false); setUserAnswers({}); setConfirmedMains([]); setSubmissionAttempted(false); setSubmitting(false); setPage(0); setMaxPage(0); setShowConfirmNext(false);
       setCheatCount(0); violationsRef.current = []; setViolations([]); setDeadline(null); setSubmissionCount(0); setStorageWarning(''); setAutoSubmitted(null);
       attemptIdRef.current = null; payloadRef.current = null; isSubmittingRef.current = false; autoSubmittedRef.current = false;
       try {
@@ -156,7 +239,7 @@ export default function TakeExam() {
         setSubmissionCount(data.submissionCount);
         setAutoSubmitted(data.autoSubmitted || null);
         setSavedProgress(session);
-        setExam({ ...data, originalPaper: session?.exam.originalPaper, questions: session?.exam.questions || [] });
+        setExam({ ...data, ...(session?.exam ? storedSecurity(securityLevel(session.exam),allowsMobile(session.exam)) : {}), originalPaper: session?.exam.originalPaper, questions: session?.exam.questions || [] });
         setTimeLeft(Number(data.duration) * 60);
         if (session?.studentName) setStudentManualName(session.studentName);
         // Sanitize any legacy local snapshot, retaining answers for recovery.
@@ -168,6 +251,11 @@ export default function TakeExam() {
             local = null;
           }
           if (local) {
+            if (local.monitored || (session?.attemptId === local.attemptId && securityLevel(session.exam) === 'strict')) {
+              local.monitored = true;
+              local.examSnapshot = [];
+              local.mathDictionary = {};
+            }
             storageOperation('setItem', `exam_progress_${examId}_${currentUser.uid}`, JSON.stringify(local));
             if (!session || local.attemptId !== session.attemptId) {
               const backup = { userAnswers: local.userAnswers, examSnapshot: local.examSnapshot };
@@ -190,41 +278,13 @@ export default function TakeExam() {
     };
     fetchExam();
     return () => { active = false; };
-  }, [examId, navigate, currentUser]);
-
-  // Anti-cheat: Prevent Copy/Paste/ContextMenu/Shortcuts
-  useEffect(() => {
-    if (!hasStarted || !monitored) return;
-    const preventDefault = (e) => e.preventDefault();
-    const handleKeyDown = (e) => {
-      // F12, Ctrl+Shift+I/J/C, Ctrl+U/S/C/V/X
-      if (
-        e.keyCode === 123 ||
-        (e.ctrlKey && e.shiftKey && (e.keyCode === 73 || e.keyCode === 74 || e.keyCode === 67)) ||
-        (e.ctrlKey && (e.keyCode === 85 || e.keyCode === 83 || e.keyCode === 67 || e.keyCode === 86 || e.keyCode === 88))
-      ) {
-        e.preventDefault();
-      }
-    };
-    document.addEventListener("contextmenu", preventDefault);
-    document.addEventListener("copy", preventDefault);
-    document.addEventListener("cut", preventDefault);
-    document.addEventListener("paste", preventDefault);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("contextmenu", preventDefault);
-      document.removeEventListener("copy", preventDefault);
-      document.removeEventListener("cut", preventDefault);
-      document.removeEventListener("paste", preventDefault);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [hasStarted, monitored]);
+  }, [examId, navigate, currentUser, resetSession, behavior]);
 
   // Fullscreen
   const enterFullScreen = useCallback(async () => {
     try {
-      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
-      if (!document.fullscreenElement) throw new Error('Toàn màn hình chưa được mở.');
+      if (document.fullscreenElement !== document.documentElement) await document.documentElement.requestFullscreen();
+      if (document.fullscreenElement !== document.documentElement) throw new Error('Toàn màn hình chưa được mở.');
       return true;
     } catch (e) {
       console.warn(e); setSecurityMessage('Không mở được toàn màn hình. Hãy cho phép toàn màn hình rồi thử lại.'); return false;
@@ -233,17 +293,17 @@ export default function TakeExam() {
 
   // The absolute deadline avoids per-second serialization of the entire exam.
   useEffect(() => {
-    if (!hasStarted || !exam || isSubmittingRef.current) return;
+    if (!activeSession || !exam || isSubmittingRef.current) return;
     const snapshot = JSON.stringify({
-      userAnswers, deadline, cheatCount, examSnapshot: exam.questions,
+      userAnswers, deadline, cheatCount, examSnapshot: monitored ? [] : exam.questions, monitored, sessionVersion: sessionVersionRef.current,
       attemptId: attemptIdRef.current, submissionAttempted, page, maxPage,
       examId, studentId: currentUser?.uid, examTitle: exam.title, studentName: studentManualName,
-      examFlow: exam.examFlow || null, mathDictionary: exam.mathDictionary || {},
+      examFlow: exam.examFlow || null, mathDictionary: monitored ? {} : exam.mathDictionary || {},
       flaggedQuestions: [...flaggedQuestions], savedAt: Date.now(),
     });
     const save = () => {
-      if (isSubmittingRef.current) return false;
-      const result = storageOperation('setItem', `exam_progress_${examId}_${currentUser?.uid || 'anonymous'}`, snapshot);
+      if (isSubmittingRef.current || !canWrite()) return false;
+      const result = storageOperation('setItem', progressKey, snapshot);
       if (!result.ok) setStorageWarning('Không thể lưu bài trên thiết bị này. Không tải lại hoặc đóng trang trước khi nộp bài thành công.');
       return result.ok;
     };
@@ -256,29 +316,75 @@ export default function TakeExam() {
       window.removeEventListener('pagehide', save);
       document.removeEventListener('visibilitychange', save);
     };
-  }, [userAnswers, deadline, cheatCount, hasStarted, examId, currentUser?.uid, exam, submissionAttempted, submitting, page, maxPage, studentManualName, flaggedQuestions]);
+  }, [monitored, canWrite, progressKey, userAnswers, deadline, cheatCount, activeSession, examId, currentUser?.uid, exam, submissionAttempted, submitting, page, maxPage, studentManualName, flaggedQuestions, sessionVersionRef]);
 
   useEffect(() => {
-    if (!hasStarted || !attemptIdRef.current || submissionAttempted || submitting) return;
+    if (!activeSession || !attemptIdRef.current || submissionAttempted || submitting || leaving || turning || retryTurn) return;
     const revision = ++revisionRef.current;
     const timer = setTimeout(() => {
-      saveAnswers({ attemptId: attemptIdRef.current, answers: userAnswers, revision, page, maxPage, cheatCount, violations })
-        .then(() => setSyncMessage('Đã lưu câu trả lời trên máy chủ.'))
-        .catch(error => setSyncMessage(error.code === 'functions/failed-precondition'
-          ? 'Lượt thi đã hết giờ hoặc đã nộp.' : 'Chưa đồng bộ được câu trả lời. Kiểm tra kết nối rồi thử nộp lại.'));
+      const writer = pageIdRef.current, attemptId = attemptIdRef.current, sent = performance.now();
+      if (!canWrite()) return;
+      const pending = monitored ? [] : pendingChecks(examRef.current);
+      send(saveAnswers, { pageId: writer, fromPage, attemptId, answers: userAnswers, revision, page, maxPage, cheatCount, violations,
+        ...(pending.length && { pending }) })
+        .then(result => {
+          if (attemptId !== attemptIdRef.current || writer !== pageIdRef.current || !result.saved) return;
+          // A reply from a different paper must never fill this paper's veiled slots.
+          if (result.reveal) setExam(current => applyReveal(current, result.reveal));
+          if (writer) confirmSession(sent);
+          if (revision !== revisionRef.current) return;
+          if (result.finalMains) setConfirmedMains(result.finalMains);
+          pendingSyncRef.current = false;
+          setSyncMessage('Đã lưu câu trả lời trên máy chủ.');
+        })
+        .catch(error => {
+          if (attemptId !== attemptIdRef.current || writer !== pageIdRef.current || revision !== revisionRef.current) return;
+          sessionError(error);
+          pendingSyncRef.current = error.code !== 'functions/failed-precondition';
+          setSyncMessage(error.code === 'functions/failed-precondition'
+          ? 'Lượt thi đã hết giờ hoặc đã nộp.' : 'Chưa đồng bộ được câu trả lời. Kiểm tra kết nối rồi thử nộp lại.'); });
     }, 600);
     return () => clearTimeout(timer);
-  }, [hasStarted, userAnswers, page, maxPage, cheatCount, violations, submissionAttempted, submitting]);
+  }, [canWrite, confirmSession, sessionError, activeSession, leaving, userAnswers, page, maxPage, cheatCount, violations, submissionAttempted, submitting, syncRetry, turning, retryTurn, fromPage, pageIdRef, pendingSyncRef, send, monitored]);
 
+  // Only an explicit confirmation from the current writer can reopen a locked paper.
+  // Timeout leaves the answers intact and allows another try.
+  const resumingRef = useRef(false);
   const handleResume = async () => {
+    if (resumingRef.current) return;
     if (profile.screens && security.inspect() !== 'single') { setSecurityMessage('Hãy ngắt màn hình phụ và kiểm tra lại màn hình trước khi tiếp tục.'); return; }
     if (profile.fullscreen && !await enterFullScreen()) return;
-    if (security.resume()) { setIsInterrupted(false); setSecurityMessage(''); }
+    if (security.ready()) return;
+    if (resumingRef.current || !canWrite()) return;
+    resumingRef.current = true;
+    const writer = pageIdRef.current;
+    let timeout;
+    try {
+      const owned = await Promise.race([pulse(), new Promise(done => {
+        timeout = setTimeout(() => done(false), GUARD.resumeCheckMs);
+      })]);
+      if (owned === 'conflict' || writer !== pageIdRef.current || isSubmittingRef.current) return;
+      if (owned !== true) {
+        setSecurityMessage('Chưa xác nhận được phiên thi. Hãy kiểm tra kết nối và thử lại.');
+        return;
+      }
+      if (security.resume()) { setIsInterrupted(false); setSecurityMessage(''); behavior.back('lock'); }
+    } finally {
+      clearTimeout(timeout);
+      resumingRef.current = false;
+    }
   };
 
+  const lockedMains = useMemo(() => finalMains(exam?.questions || [], userAnswers, confirmedMains), [exam, userAnswers, confirmedMains]);
+  // Original papers are tracked per page, other exams per question.
+  const noteAnswer = (qi, type) => {
+    if (monitored) behavior.answer(exam?.originalPaper ? exam.originalPaper.starts[qi] - 1 : qi, type);
+  };
   const handleSelectAnswer = (qi, oi, type, val) => {
     // Wall-clock reads run only on input events, never during rendering.
-    if (isSubmittingRef.current || submissionAttempted || timeLeft <= 0 || Date.now() + serverOffsetRef.current >= deadline || (monitored && (isInterrupted || security.blocked()))) return;
+    if (turningRef.current || isSubmittingRef.current || submissionAttempted || timeLeft <= 0 || Date.now() + serverOffsetRef.current >= deadline || (monitored && (connection || isInterrupted || security.blocked()))) return;
+    if (lockedMains.has(qi) || exam?.questions?.[qi]?.pending) return; // final once its understanding check is answered (the server enforces it too)
+    noteAnswer(qi, type);
     setUserAnswers((p) => {
       if (type === 'multiple') {
         return { ...p, [qi]: toggleMultiple(p[qi], oi) };
@@ -292,30 +398,22 @@ export default function TakeExam() {
   };
 
   const handleEssayChange = (qi, text) => {
-    if (isSubmittingRef.current || submissionAttempted || timeLeft <= 0 || Date.now() + serverOffsetRef.current >= deadline || (monitored && (isInterrupted || security.blocked()))) return;
+    if (turningRef.current || isSubmittingRef.current || submissionAttempted || timeLeft <= 0 || Date.now() + serverOffsetRef.current >= deadline || (monitored && (connection || isInterrupted || security.blocked()))) return;
+    if (lockedMains.has(qi) || exam?.questions?.[qi]?.pending) return; // final once its understanding check is answered (the server enforces it too)
+    noteAnswer(qi, 'essay');
     setUserAnswers((p) => ({ ...p, [qi]: text }));
   };
 
   const handleShortAnswerChange = (qi, patch) => {
-    if (isSubmittingRef.current || submissionAttempted || timeLeft <= 0 || Date.now() + serverOffsetRef.current >= deadline || (monitored && (isInterrupted || security.blocked()))) return;
+    if (turningRef.current || isSubmittingRef.current || submissionAttempted || timeLeft <= 0 || Date.now() + serverOffsetRef.current >= deadline || (monitored && (connection || isInterrupted || security.blocked()))) return;
+    if (lockedMains.has(qi) || exam?.questions?.[qi]?.pending) return; // final once its understanding check is answered (the server enforces it too)
+    noteAnswer(qi, 'short_answer');
     setUserAnswers((p) => ({ ...p, [qi]: { value: '', unit: null, ...(p[qi] && typeof p[qi] === 'object' ? p[qi] : {}), ...patch } }));
   };
 
-  // Stable wrappers around the latest answer handlers, so the memoised QuestionViews skip the
-  // per-second timer re-render (the handlers themselves read timeLeft/deadline each render).
-  const answerHandlersRef = useRef(null);
-  useLayoutEffect(() => {
-    answerHandlersRef.current = { handleSelectAnswer, handleEssayChange, handleShortAnswerChange };
-  });
-  const answerHandlers = useMemo(() => ({
-    handleSelectAnswer: (...args) => answerHandlersRef.current.handleSelectAnswer(...args),
-    handleEssayChange: (...args) => answerHandlersRef.current.handleEssayChange(...args),
-    handleShortAnswerChange: (...args) => answerHandlersRef.current.handleShortAnswerChange(...args),
-  }), []);
-
-  const toggleFlag = (i) => setFlaggedQuestions((p) => {
+  const toggleFlag = useCallback((i) => setFlaggedQuestions((p) => {
     const n = new Set(p); n.has(i) ? n.delete(i) : n.add(i); return n;
-  });
+  }), []);
 
   // ── Exam flow: all questions / one by one / groups of n, with or without going back ──
   const paper = exam?.originalPaper;
@@ -330,8 +428,59 @@ export default function TakeExam() {
     const target = pageOf(idx, flow);
     return flow.allowBack ? true : target === page;
   };
+  // Persist the visible answers and fetch the next page in the same transaction.
+  // Do not queue another navigation while a response is outstanding.
+  const requestPage = useCallback(async (next, scrollIndex) => {
+    if (turningRef.current || next === fromPage || connection || isInterrupted || security.blocked() ||
+        !canWrite() || timeLeft <= 0 || submissionAttempted || isSubmittingRef.current || leaving) return;
+    const currentWriter = pageIdRef.current;
+    turningRef.current = true;
+    setTurning(true);
+    setRetryTurn(null);
+    setSyncMessage('Đang lưu và chuyển trang…');
+    const sent = performance.now();
+    try {
+      const result = await send(saveAnswers, {
+        pageId: currentWriter, attemptId: attemptIdRef.current, revision: ++revisionRef.current,
+        fromPage, nextPage: next, answers: userAnswers, cheatCount, violations: violationsRef.current, ...behaviorPayload(),
+      });
+      if (currentWriter !== pageIdRef.current || isSubmittingRef.current) return;
+      if (!result.saved || result.exam?.delivery?.index !== next) throw Error('Không nhận được trang đề.');
+      const nextExam = openDelivery(result.exam, true);
+      confirmSession(sent);
+      pendingSyncRef.current = false;
+      revisionRef.current = Math.max(result.revision, revisionRef.current);
+      setExam(nextExam);
+      setConfirmedMains(result.finalMains || []);
+      setUserAnswers(result.userAnswers);
+      setPage(paper ? 0 : next);
+      if (paper) setPaperPage(next + 1);
+      setMaxPage(m => Math.max(m, next));
+      setSyncMessage('Đã lưu câu trả lời trên máy chủ.');
+      if (scrollIndex >= 0) setTimeout(() => scrollToQuestion(scrollIndex), 60);
+    } catch (error) {
+      if (currentWriter !== pageIdRef.current) return;
+      sessionError(error);
+      // The write may have committed even when its response was lost. Freeze the
+      // previous page until retry confirms which question the server granted.
+      setRetryTurn({ next, scrollIndex });
+      setSyncMessage('');
+    } finally {
+      if (currentWriter === pageIdRef.current) {
+        turningRef.current = false;
+        setTurning(false);
+      }
+    }
+  }, [fromPage, connection, isInterrupted, security, canWrite, timeLeft, submissionAttempted, leaving, pageIdRef, pendingSyncRef, send,
+      userAnswers, cheatCount, confirmSession, paper, sessionError, behaviorPayload]);
+  const changePaperPage = (n, index = paper.starts.indexOf(n)) => {
+    if (monitored && n !== paperPage) return void requestPage(n - 1, index);
+    setPaperPage(n);
+    if (index >= 0) scrollToQuestion(index);
+  };
   const showPage = (next) => {
     const clamped = Math.max(0, Math.min(flow.totalPages - 1, next));
+    if (monitored) return void requestPage(clamped);
     setPage(clamped);
     setMaxPage((m) => Math.max(m, clamped));
   };
@@ -349,23 +498,39 @@ export default function TakeExam() {
   const confirmNext = () => { setShowConfirmNext(false); showPage(page + 1); };
   const goToQuestion = (idx) => {
     if (!canJumpTo(idx)) return;
-    if (paper) setPaperPage(paper.starts[idx]);
+    if (paper) return changePaperPage(paper.starts[idx], idx);
     const target = pageOf(idx, flow);
     if (paged && target !== page) {
+      if (monitored) return void requestPage(target, idx);
       showPage(target);
       setTimeout(() => scrollToQuestion(idx), 60); // after the new page has rendered
     } else scrollToQuestion(idx);
   };
+
+  // Stable wrappers around the latest handlers, so the memoised questions and grid skip the
+  // per-second timer re-render (the handlers themselves read timeLeft/deadline each render).
+  const handlersRef = useRef(null);
+  useLayoutEffect(() => {
+    handlersRef.current = { handleSelectAnswer, handleEssayChange, handleShortAnswerChange, changePaperPage, goToQuestion };
+  });
+  const handlers = useMemo(() => ({
+    handleSelectAnswer: (...args) => handlersRef.current.handleSelectAnswer(...args),
+    handleEssayChange: (...args) => handlersRef.current.handleEssayChange(...args),
+    handleShortAnswerChange: (...args) => handlersRef.current.handleShortAnswerChange(...args),
+    setPaperPage: (...args) => handlersRef.current.changePaperPage(...args),
+  }), []);
+  const pickQuestion = useCallback((idx) => handlersRef.current.goToQuestion(idx), []);
+  const pickFromDrawer = useCallback((idx) => { handlersRef.current.goToQuestion(idx); setIsGridOpen(false); }, []);
 
   // New page → start at the top of the paper
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [page]);
 
   // ← / → move between pages (not while typing in an essay box)
   useEffect(() => {
-    if (!hasStarted || !paged) return undefined;
+    if (!activeSession || connection || turning || retryTurn || !paged) return undefined;
     const onKey = (e) => {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
-      if (showConfirmNext || showConfirmSubmit || showConfirmExit || isInterrupted) return;
+      if (showConfirmNext || showConfirmSubmit || showConfirmExit || isInterrupted || security.blocked()) return;
       if (e.key === 'ArrowRight') { e.preventDefault(); goNext(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev(); }
     };
@@ -373,17 +538,13 @@ export default function TakeExam() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const scrollToQuestion = (i) => {
-    const el = document.getElementById(`q-${i + 1}`);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
-
   const formatTime = (s) => {
     const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
     return `${h.toString().padStart(2, "0")} : ${m.toString().padStart(2, "0")} : ${sec.toString().padStart(2, "0")}`;
   };
 
   const handleSubmitExam = () => {
+    if (turningRef.current || (monitored && (connection || isInterrupted || security.blocked()))) return;
     if (timeLeft > 0) {
       setShowConfirmSubmit(true);
       return;
@@ -393,23 +554,22 @@ export default function TakeExam() {
 
   const processSubmit = useCallback(async () => {
     setShowConfirmSubmit(false);
-    if (isSubmittingRef.current || !exam || !currentUser) return;
+    if (isSubmittingRef.current || !exam || !currentUser || !canWrite()) return;
     isSubmittingRef.current = true;
     setSubmitting(true);
     setSubmissionAttempted(true);
     try {
       payloadRef.current ||= { attemptId: attemptIdRef.current, answers: userAnswers };
       const backup = storageOperation('setItem', `exam_progress_${examId}_${currentUser.uid}`, JSON.stringify({
-        userAnswers: payloadRef.current.answers, deadline, cheatCount, examSnapshot: exam.questions,
+        userAnswers: payloadRef.current.answers, deadline, cheatCount, examSnapshot: monitored ? [] : exam.questions, monitored, sessionVersion: sessionVersionRef.current,
         attemptId: attemptIdRef.current, submissionAttempted: true, examId, studentId: currentUser.uid,
         examTitle: exam.title, studentName: studentManualName, examFlow: exam.examFlow || null,
-        mathDictionary: exam.mathDictionary || {}, page, maxPage, flaggedQuestions: [...flaggedQuestions], savedAt: Date.now(),
+        mathDictionary: monitored ? {} : exam.mathDictionary || {}, page, maxPage, flaggedQuestions: [...flaggedQuestions], savedAt: Date.now(),
       }));
       if (!backup.ok) setStorageWarning('Không lưu được bản dự phòng. Hãy giữ trang mở cho đến khi nộp thành công.');
-      const result = await submitAttempt({ ...payloadRef.current, cheatCount, violations: violationsRef.current });
+      const result = await send(submitAttempt, { ...payloadRef.current, fromPage, pageId:pageIdRef.current, cheatCount, violations: violationsRef.current, ...behaviorPayload() });
 
       // Xóa tiến trình đã lưu sau khi nộp bài thành công
-      const progressKey = `exam_progress_${examId}_${currentUser?.uid || 'anonymous'}`;
       storageOperation('removeItem', progressKey);
       storageOperation('removeItem', violationsKey);
 
@@ -418,22 +578,23 @@ export default function TakeExam() {
       navigate("/student");
     } catch (e) {
       isSubmittingRef.current = false;
+      if(e.code==='functions/session-conflict'){sessionError(e);return;}
       console.error(e);
       alert('Chưa xác nhận được bài đã lưu. Giữ trang này mở và bấm nộp lại; hệ thống sẽ dùng cùng mã bài làm để tránh nộp trùng.');
     } finally { setSubmitting(false); }
 
-  }, [exam, currentUser, examId, userAnswers, studentManualName, cheatCount, deadline, navigate, page, maxPage, flaggedQuestions, violationsKey]);
+  }, [canWrite, monitored, sessionError, progressKey, fromPage, exam, currentUser, examId, userAnswers, studentManualName, cheatCount, deadline, navigate, page, maxPage, flaggedQuestions, violationsKey, pageIdRef, send, sessionVersionRef, behaviorPayload]);
 
   // Timer
   useEffect(() => {
-    if (!hasStarted || !exam) return;
+    if (!activeSession || !exam) return;
     if (timeLeft <= 0) {
       if (!autoSubmittedRef.current) { autoSubmittedRef.current = true; processSubmit(); }
       return;
     }
     const t = setInterval(() => setTimeLeft(Math.max(0, Math.ceil((deadline - Date.now() - serverOffsetRef.current) / 1000))), 1000);
     return () => clearInterval(t);
-  }, [timeLeft, exam, hasStarted, deadline, processSubmit]);
+  }, [timeLeft, exam, activeSession, deadline, processSubmit]);
 
   const answeredCount = exam?.questions
     ? exam.questions.filter((q, i) => isAnswered(userAnswers[i], q.type || 'single')).length
@@ -449,6 +610,9 @@ export default function TakeExam() {
   );
   if (!exam) return <div className="p-8 text-center"><p role="alert">{loadError || 'Không tải được đề thi.'}</p><button onClick={() => window.location.reload()} className="mt-4 px-4 py-2 rounded bg-blue-600 text-white">Thử lại</button></div>;
 
+  const lobbyFlow = normalizeFlow(exam, exam.questionCount);
+  const instructions = monitored && exam.hasOriginalPaper ? 'Từng trang đề gốc'
+    : describeFlow(monitored ? { ...lobbyFlow, mode: 'single' } : lobbyFlow);
   const isRestricted = exam.accessType === 'restricted';
   const isAllowed = true; // The backend checks the actual roster before creating a new attempt.
 
@@ -472,7 +636,7 @@ export default function TakeExam() {
               { label: "Thời gian làm bài", value: `${exam.duration} phút` },
               { label: "Số lượng câu hỏi", value: `${exam.questionCount} câu` },
               { label: "Hình thức", value: "Trắc nghiệm" },
-              { label: "Cách làm bài", value: describeFlow(normalizeFlow(exam, exam.questionCount)) },
+              { label: "Cách làm bài", value: instructions },
               { label: "Giáo viên", value: exam.teacherName },
             ].map((item, i) => (
               <div key={i} className="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
@@ -494,12 +658,14 @@ export default function TakeExam() {
             </div>
             {level !== 'off' && <div className="bg-amber-50 border border-amber-200 rounded p-3 space-y-2">
               <p className="text-sm font-bold">{{ strict: 'Cấp 2 — Bảo mật cao nhất', mobile: 'Cấp 2 — Cho phép điện thoại', normal: 'Cấp 1 — Toàn màn hình bình thường' }[mode]}</p>
+              {monitored && <p className="text-xs">Chỉ mở bài ở một cửa sổ. Đề có dấu nhận diện. Nhấn chuột phải sẽ che đề, giữ từ 1 giây sẽ khóa bài. Nhấn giữ chuột lâu trên đề và phím chụp màn hình có thể được ghi nhận. Giáo viên có thể xem cảnh báo trong khi thi. {profile.focus && 'Rời vùng thi bằng chuột sẽ che đề ngay và khóa sau 0,35 giây. Mất tiêu điểm sẽ khóa ngay. '}Sao chép, dán, kéo thả và in bị chặn và ghi nhận. Khi mất kết nối lâu, đề sẽ tạm ẩn. Chọn Lưu và thoát để chuyển thiết bị. Nếu đóng đột ngột, có thể phải chờ 45 giây để vào lại.</p>}
               {screenVerificationRequired && <p className="text-xs">Chỉ dùng một màn hình. Cần cấp quyền kiểm tra màn hình trước khi vào thi.</p>}
+              {monitored && <BrowserReadiness env={browserEnv} profile={profile}/>}
               <p className="text-xs">{level === 'normal'
                 ? 'Chỉ mở toàn màn hình lúc bắt đầu. Không kiểm tra màn hình phụ, không giám sát hoặc ghi nhận việc chuyển tab/thoát toàn màn hình.'
                 : profile.screens
-                  ? 'Rời tab/cửa sổ, thoát toàn màn hình hoặc kết nối thêm màn hình phụ sẽ khóa bài và ghi nhận vi phạm. Đồng hồ vẫn tiếp tục chạy.'
-                  : `Rời khỏi trang bài thi (chuyển ứng dụng, chuyển tab, về màn hình chính, khóa màn hình)${profile.fullscreen ? ' hoặc thoát toàn màn hình' : ''} sẽ khóa bài và ghi nhận vi phạm kèm thời gian rời. Màn hình được giữ sáng trong lúc thi. Đồng hồ vẫn tiếp tục chạy.`}</p>
+                  ? 'Rời tab/cửa sổ, thoát toàn màn hình hoặc kết nối thêm màn hình phụ sẽ khóa bài và ghi nhận sự kiện. Đồng hồ vẫn tiếp tục chạy.'
+                  : `Rời khỏi trang bài thi (chuyển ứng dụng, chuyển tab, về màn hình chính, khóa màn hình)${profile.fullscreen ? ' hoặc thoát toàn màn hình' : ''} sẽ khóa bài và ghi nhận sự kiện kèm thời gian rời. Màn hình được giữ sáng trong lúc thi. Đồng hồ vẫn tiếp tục chạy.`}</p>
               {screenVerificationRequired && <>
               <button type="button" onClick={security.prepare} disabled={security.checking} className="px-3 py-2 rounded bg-white border border-amber-300 text-sm font-semibold">{security.checking ? 'Đang kiểm tra…' : 'Kiểm tra màn hình'}</button>
               {security.screenState === 'single' && <p className="text-xs text-emerald-700" role="status">Đã xác minh một màn hình.</p>}
@@ -587,20 +753,41 @@ export default function TakeExam() {
                 try {
                   if (fullscreenRequired && !await enterFullScreen()) return;
                   if (screenVerificationRequired && security.inspect() !== 'single') { setSecurityMessage('Cấu hình màn hình vừa thay đổi. Hãy kiểm tra lại.'); return; }
-                  const session = await startAttempt({ examId, password: inputPassword, studentName: studentManualName });
-                  validateQuestions(session.exam.questions, false);
+                  if(monitored && (window.self!==window.top || security.blocked())){
+                    setSecurityMessage('Hãy mở trực tiếp cửa sổ thi và đóng các cửa sổ hình trong hình trước khi vào bài.');return;
+                  }
+                  let reusedWriter = false;
+                  if (monitored && !pageIdRef.current) {
+                    const writer = await claimWriterId({ examId, uid: currentUser.uid });
+                    pageIdRef.current = writer.id; reusedWriter = writer.reused;
+                  }
+                  const sent = performance.now();
+                  const session = await startAttempt({ pageId: pageIdRef.current, examId, password: inputPassword, studentName: studentManualName, ...(monitored && browserEnv && { env: browserEnv }) });
+                  lastContactRef.current = sent;
+                  if (monitored && performance.now() - sent >= SESSION.offlineMs) setConnection('offline');
+                  const opened = openDelivery(session.exam, monitored);
+                  setImageWriter(pageIdRef.current);
+                  if (monitored) rememberWriterId({ examId, uid: currentUser.uid, id: pageIdRef.current });
+                  setWatermark(session.watermark || '');
                   let local = null;
                   try { local = readExamProgress(examId, currentUser.uid, exam.duration * 60); } catch { /* Server recovery is still available. */ }
-                  const sameAttempt = local?.attemptId === session.attemptId;
+                  sessionVersionRef.current = session.sessionVersion || 0;
+                  // The previous writer's backup, or this tab's own backup when a reload kept its writer ID.
+                  const previousWriter = saved => saved?.attemptId === session.attemptId &&
+                    (!monitored || (saved.sessionVersion || 0) === sessionVersionRef.current - 1 ||
+                      (reusedWriter && (saved.sessionVersion || 0) === sessionVersionRef.current));
+                  const sameAttempt = previousWriter(local);
                   serverOffsetRef.current = session.serverNow - Date.now();
                   revisionRef.current = session.revision || 0;
                   const remaining = Math.max(0, Math.ceil((session.deadline - session.serverNow) / 1000));
                   // Local pending edits can only be submitted while server time remains.
-                  setUserAnswers(sameAttempt && remaining > 0 ? local.userAnswers : session.userAnswers);
+                  const restoredAnswersForPage = restoredAnswers(opened, session.userAnswers, sameAttempt && remaining > 0 ? local.userAnswers : null);
+                  setConfirmedMains(session.finalMains || []);
+                  setUserAnswers(lockAnsweredMains(opened.questions, session.userAnswers, restoredAnswersForPage, session.finalMains));
                   setDeadline(session.deadline); setTimeLeft(remaining);
                   let stored = null;
                   try { stored = JSON.parse(storageOperation('getItem', violationsKey).value || 'null'); } catch { /* unreadable: use the server copy */ }
-                  const deviceList = normalizeViolations(stored?.attemptId === session.attemptId ? stored.list : []);
+                  const deviceList = normalizeViolations(previousWriter(stored) ? stored.list : []);
                   const serverList = normalizeViolations(session.violations);
                   const reopenedAt = Date.now();
                   const restored = (deviceList.length >= serverList.length ? deviceList : serverList)
@@ -608,13 +795,14 @@ export default function TakeExam() {
                   attemptIdRef.current = session.attemptId;
                   storeViolations(restored);
                   setCheatCount(Math.max(session.cheatCount, sameAttempt ? local.cheatCount : 0, restored.length));
-                  setExam({ ...session.exam, questionCount: session.exam.questions.length });
+                  setExam({ ...opened, questionCount: opened.questions.length });
                   setStudentManualName(session.studentName);
-                  const f = normalizeFlow(session.exam, session.exam.questions.length);
-                  const p = Math.max(0, Math.min(f.totalPages - 1, sameAttempt ? local.page || 0 : session.page));
+                  const f = normalizeFlow(opened, opened.questions.length);
+                  const savedPage = opened.delivery?.index ?? (sameAttempt ? local.page || 0 : session.page);
+                  const p = Math.max(0, Math.min(f.totalPages - 1, savedPage));
+                  if (opened.originalPaper && monitored) setPaperPage(savedPage + 1);
                   setPage(p); setMaxPage(Math.max(p, Math.min(f.totalPages - 1, session.maxPage)));
                   setFlaggedQuestions(new Set(sameAttempt && Array.isArray(local.flaggedQuestions) ? local.flaggedQuestions : []));
-                  attemptIdRef.current = session.attemptId;
                   setSubmissionAttempted(!!(sameAttempt && local.submissionAttempted));
                   setSecurityMessage(''); setHasStarted(true);
                 } catch (error) { setSecurityMessage(error.message || 'Không mở được lượt thi.'); }
@@ -631,25 +819,42 @@ export default function TakeExam() {
     );
   }
 
+  if (connection === 'lost') return (
+    <div role="alert" className="m-auto p-6 text-center">
+      <p>Phiên thi đã kết thúc hoặc chuyển sang cửa sổ khác. Không thể tiếp tục ở đây.</p>
+      <button type="button" onClick={() => navigate('/student')}>Về trang học sinh</button>
+    </div>
+  );
+
+  const hidePaper = monitored && (!!connection || isInterrupted || submissionAttempted || !!retryTurn);
   // ── PHASE 2: Main Exam ───────────────────────────────────────────────
   return (
     <div className="fixed inset-0 bg-[#f4f5f7] flex flex-col select-none overflow-hidden pb-[env(safe-area-inset-bottom)]">
       {storageWarning && <p role="alert" className="bg-amber-50 text-amber-900 p-3">{storageWarning}</p>}
       {syncMessage && <p role="status" className="bg-blue-50 p-2 text-sm">{syncMessage}</p>}
       {submitting && <p role="status" className="bg-blue-50 p-3">Đang lưu bài làm…</p>}
-      {submissionAttempted && !submitting && <div role="alert" className="bg-red-50 p-3">Chưa xác nhận nộp thành công. <button onClick={processSubmit} className="font-bold underline">Nộp lại bài</button></div>}
+      {activeSession && submissionAttempted && !submitting && <div role="alert" className="bg-red-50 p-3">Chưa xác nhận nộp thành công. <button onClick={processSubmit} className="font-bold underline">Nộp lại bài</button></div>}
 
+      {connection && <div role="alert" className="m-auto p-6 text-center">
+        <p>Chưa xác nhận được phiên thi với máy chủ. Hãy kết nối lại mạng. Đồng hồ vẫn chạy.</p>
+        <button type="button" onClick={pulse}>Kết nối lại</button>
+      </div>}
+      {retryTurn && !submissionAttempted && !connection && !isInterrupted &&
+        <div role="alert" className="m-auto p-6 text-center">
+          <p>Chưa nhận được trang đề. Hãy kiểm tra kết nối rồi thử lại. Đồng hồ vẫn chạy.</p>
+          <button type="button" onClick={() => requestPage(retryTurn.next, retryTurn.scrollIndex)}>Thử lại</button>
+        </div>}
       {/* Interruption Modal (Force Fullscreen) */}
-      {isInterrupted && monitored && (
-        <div className="fixed inset-0 z-[9999] bg-gray-900/95 flex items-center justify-center p-6">
+      {!connection && !submissionAttempted && isInterrupted && monitored && (
+        <div role="alertdialog" aria-modal="true" aria-label="Bài thi tạm khóa" className="fixed inset-0 z-[9999] bg-gray-900 flex items-center justify-center p-6">
           <div className="bg-white rounded p-8 max-w-md w-full text-center zoom-in">
 
-            <h2 className="text-2xl font-black text-gray-900 mb-2">CẢNH BÁO VI PHẠM!</h2>
+            <h2 className="text-2xl font-black text-gray-900 mb-2">BÀI THI TẠM KHÓA</h2>
             <p className="text-gray-500 font-medium mb-8">
-              {securityMessage} Vi phạm sẽ được gửi kèm bài nộp cho giáo viên. Đồng hồ vẫn tiếp tục chạy.
+              {securityMessage} Sự kiện này sẽ được gửi cho giáo viên. Đồng hồ vẫn tiếp tục chạy.
             </p>
             <div className="p-4 bg-gray-50 rounded mb-8 flex items-center justify-between">
-              <span className="text-sm font-bold text-gray-400 uppercase">Số lần vi phạm</span>
+              <span className="text-sm font-bold text-gray-400 uppercase">Số sự kiện đã ghi nhận</span>
               <span className="text-2xl font-black text-red-600">{cheatCount}</span>
             </div>
             {profile.screens && <button type="button" onClick={security.prepare} disabled={security.checking} className="mb-3 underline text-blue-700">{security.checking ? 'Đang kiểm tra…' : 'Kiểm tra lại màn hình'}</button>}
@@ -666,6 +871,11 @@ export default function TakeExam() {
         </div>
       )}
 
+      {monitored && <div className="exam-cover" aria-hidden="true"><p>Nội dung bài thi đang được che.</p></div>}
+      <ExamImageAccess.Provider value={imageWriter}>
+      <div ref={examContentRef} className={monitored ? 'strict-exam-content notranslate' : 'contents'} translate={monitored ? 'no' : undefined} hidden={hidePaper} inert={hidePaper || turning}>
+      {monitored && watermark && <ExamWatermark base={watermark}
+        subject={exam.delivery ? (paper ? 'Trang ' + (exam.delivery.index + 1) : 'Câu ' + (exam.delivery.index + 1)) : ''}/>}
       {/* ── STICKY HEADER ── */}
       <header className="shrink-0 bg-white border-b border-gray-200 z-50 pt-[env(safe-area-inset-top)]">
         <div className="flex flex-wrap items-center justify-between px-2 sm:px-4 py-2 gap-2 sm:gap-3">
@@ -689,7 +899,7 @@ export default function TakeExam() {
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
             {cheatCount > 0 && (
               <span className="px-2 py-1 bg-red-50 border border-red-200 rounded text-[11px] font-bold text-red-600 flex items-center gap-1">
-                Vi phạm {cheatCount}
+                {cheatCount} sự kiện
               </span>
             )}
             {/* Timer */}
@@ -721,39 +931,17 @@ export default function TakeExam() {
 
       {/* ── BODY: 2-column ── */}
       <div className={paper ? 'original-layout' : 'flex-1 flex overflow-hidden'}>
-        {paper && <OriginalPaper paper={paper} page={paperPage} onPage={n => {
-          setPaperPage(n);
-          const first = paper.starts.indexOf(n);
-          if (first >= 0) scrollToQuestion(first);
-        }}/>}
+        {paper && <OriginalPaper paper={paper} page={paperPage} onPage={changePaperPage}/>}
         <div ref={scrollRef} className={paper ? 'original-sheet' : 'flex-1 overflow-y-auto bg-gray-100/50'}>
           {paper && <h2 className="text-sm font-bold px-4 pt-3">Phiếu trả lời</h2>}
           <div className={paper ? '' : 'exam-paper max-w-4xl mx-auto min-h-full bg-white  border-x border-gray-200 py-10'}>
             {exam.questions.map((question, qi) => {
+              if (paper && exam.delivery && paper.starts[qi] !== paperPage) return null;
               if (qi < visibleStart || qi >= visibleEnd) return null; // other pages are not mounted
               return (
-                <div
-                  key={qi}
-                  id={`q-${qi + 1}`}
-                  ref={(el) => (questionRefs.current[qi] = el)}
-                  className={paper ? 'border-b p-3' : 'rounded-none border-b border-gray-100 scroll-mt-20 px-10 py-10 last:border-0'}
-                >
-                  <QuestionView {...{question,qi,exam,paper,setPaperPage,fontSize}} answer={userAnswers[qi]} {...answerHandlers}/>
-                  {/* Flag button */}
-                  <div className="mt-3 flex items-center gap-2">
-                    <button
-                      onClick={() => toggleFlag(qi)}
-                      className={`flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded  ${
-                        flaggedQuestions.has(qi)
-                          ? "bg-orange-100 text-orange-600"
-                          : "text-gray-400 hover:text-orange-500 hover:bg-orange-50"
-                      }`}
-                    >
-
-                      {flaggedQuestions.has(qi) ? "Bỏ cờ" : "Đặt cờ"}
-                    </button>
-                  </div>
-                </div>
+                <ExamQuestion key={qi} {...{question,qi,exam,paper,fontSize}} {...handlers} answer={userAnswers[qi]}
+                  locked={lockedMains.has(qi)} checkOf={question.check ? mainNumber(exam.questions, qi) : null} guarded={monitored}
+                  flagged={flaggedQuestions.has(qi)} onToggleFlag={toggleFlag}/>
               );
             })}
 
@@ -782,31 +970,7 @@ export default function TakeExam() {
             <h3 className="text-sm font-bold text-gray-900 mb-4">Danh sách câu hỏi</h3>
 
             {/* Grid 5 columns */}
-            <div className="grid grid-cols-5 gap-1.5">
-              {exam.questions.map((q, idx) => {
-                const answered = isAnswered(userAnswers[idx], q.type || 'single');
-                const flagged = flaggedQuestions.has(idx);
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => goToQuestion(idx)}
-                    disabled={!canJumpTo(idx)}
-                    aria-current={paged && pageOf(idx, flow) === page ? 'true' : undefined}
-                    title={!canJumpTo(idx) ? 'Không thể mở câu này (đã khóa quay lại hoặc chưa tới)' : undefined}
-                    className={`relative w-full aspect-square flex items-center justify-center text-xs font-semibold rounded border  enabled:hover:scale-105 disabled:opacity-40 disabled:cursor-not-allowed ${paged && pageOf(idx, flow) === page ? 'outline outline-2 outline-offset-1 outline-blue-500 ' : ''}${
-                      answered
-                        ? "bg-blue-600 text-white border-blue-700"
-                        : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                    } ${flagged ? "ring-2 ring-orange-400 ring-offset-1" : ""}`}
-                  >
-                    {String(idx + 1).padStart(2, "0")}
-                    {flagged && (
-                      <sup aria-label="Đã đặt cờ">*</sup>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            <QuestionGrid questions={exam.questions} userAnswers={userAnswers} flagged={flaggedQuestions} flow={flow} page={page} onPick={pickQuestion}/>
 
             {/* Legend */}
             <div className="mt-5 pt-4 border-t border-gray-100 space-y-2">
@@ -859,33 +1023,7 @@ export default function TakeExam() {
 
           {/* Content (Grid) */}
           <div className="flex-1 overflow-y-auto p-4">
-            <div className="grid grid-cols-5 gap-1.5">
-              {exam.questions.map((q, idx) => {
-                const answered = isAnswered(userAnswers[idx], q.type || 'single');
-                const flagged = flaggedQuestions.has(idx);
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => {
-                      goToQuestion(idx);
-                      setIsGridOpen(false);
-                    }}
-                    disabled={!canJumpTo(idx)}
-                    aria-current={paged && pageOf(idx, flow) === page ? 'true' : undefined}
-                    className={`relative w-full aspect-square flex items-center justify-center text-xs font-semibold rounded border  enabled:hover:scale-105 disabled:opacity-40 disabled:cursor-not-allowed ${paged && pageOf(idx, flow) === page ? 'outline outline-2 outline-offset-1 outline-blue-500 ' : ''}${
-                      answered
-                        ? "bg-blue-600 text-white border-blue-700"
-                        : "bg-white text-gray-600 border-gray-300 hover:bg-gray-100"
-                    } ${flagged ? "ring-2 ring-orange-400 ring-offset-1" : ""}`}
-                  >
-                    {String(idx + 1).padStart(2, "0")}
-                    {flagged && (
-                      <sup aria-label="Đã đặt cờ">*</sup>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            {isGridOpen && <QuestionGrid questions={exam.questions} userAnswers={userAnswers} flagged={flaggedQuestions} flow={flow} page={page} onPick={pickFromDrawer}/>}
 
             {/* Legend */}
             <div className="mt-5 pt-4 border-t border-gray-100 space-y-2">
@@ -962,11 +1100,13 @@ export default function TakeExam() {
                 }
                 setLeaving(true);
                 try {
-                  await saveAnswers({ attemptId: attemptIdRef.current, answers: userAnswers, revision: ++revisionRef.current, page, maxPage, cheatCount, violations: violationsRef.current });
+                  const saved=await send(saveAnswers, { pageId:pageIdRef.current, fromPage, leave:true, attemptId: attemptIdRef.current, answers: userAnswers, revision: ++revisionRef.current, page, maxPage, cheatCount, violations: violationsRef.current, ...behaviorPayload() });
+                  if(!saved.saved)throw Error('Chưa lưu được phiên bản mới nhất.');
                   isSubmittingRef.current = true;
                   navigate("/student");
                   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
                 } catch (error) {
+                  sessionError(error);
                   if (error.code === 'functions/failed-precondition') await processSubmit();
                   else {
                     setStorageWarning('Chưa lưu được câu trả lời lên máy chủ. Hãy kiểm tra kết nối và thử lưu lại trước khi thoát.');
@@ -978,6 +1118,8 @@ export default function TakeExam() {
           </div>
         </div>
       )}
+      </div>
+      </ExamImageAccess.Provider>
     </div>
   );
 }

@@ -4,7 +4,14 @@ import RichTextRenderer from "@/shared/components/RichTextRenderer";
 import { PaperChoices } from './OriginalPaper';
 import { TYPE_LABELS, hasOptionList } from '../utils/questionEditing';
 
-function ShortAnswerInput({ id, question, answer, fontSize, onChange }) {
+// Cấp 2: answer fields ask the browser and writing extensions not to suggest, correct or send
+// what is typed elsewhere. Typing and IME composition are unchanged.
+const GUARDED_FIELD = {
+  autoComplete: 'off', autoCorrect: 'off', autoCapitalize: 'off', spellCheck: false, translate: 'no',
+  writingsuggestions: 'false', 'data-gramm': 'false', 'data-gramm_editor': 'false', 'data-enable-grammarly': 'false',
+};
+
+function ShortAnswerInput({ id, question, answer, fontSize, onChange, guarded }) {
   const value = typeof answer?.value === 'string' ? answer.value : '';
   const unit = Number.isInteger(answer?.unit) ? answer.unit : null;
   const numeric = question.answerKind === 'number';
@@ -19,6 +26,7 @@ function ShortAnswerInput({ id, question, answer, fontSize, onChange }) {
           onChange={(e) => onChange({ value: e.target.value })}
           inputMode={numeric && !question.allowExpression ? 'decimal' : undefined}
           autoComplete="off"
+          {...(guarded && GUARDED_FIELD)}
           maxLength={500}
           placeholder={question.allowExpression ? 'VD 3/4, sqrt(9), pi/2' : numeric ? 'VD: 12,5 hoặc 1/2' : 'Nhập đáp án…'}
           className="flex-1 min-w-[10rem] max-w-md px-4 py-2.5 border border-gray-200 rounded outline-none focus:ring-2 focus:ring-cyan-400 focus:border-transparent exam-text bg-gray-50"
@@ -85,11 +93,20 @@ function isShortOptions(options) {
 // re-render when its own answer (`answer`) or the font size changes.
 export default memo(QuestionView);
 
-function QuestionView({question,qi,exam,answer,userAnswers,paper,setPaperPage,fontSize,handleEssayChange,handleShortAnswerChange,handleSelectAnswer}){
+function QuestionView({question,qi,exam,answer,userAnswers,paper,setPaperPage,fontSize,handleEssayChange,handleShortAnswerChange,handleSelectAnswer,locked=false,checkOf=null,guarded=false}){
   const [context,stem]=sharedParts(question);
   const qType = question.type || 'single';
   const typeInfo = TYPE_LABELS[qType] || TYPE_LABELS.single;
   const currentAnswer = userAnswers ? userAnswers[qi] : answer;
+
+  // A check the server has not sent yet: its main question needs an answer first.
+  if (question.pending) return <div className="mb-3">
+    <div className="flex items-center gap-2 mb-1">
+      <p className="text-[13px] font-bold text-gray-900">Câu&nbsp;{qi + 1}</p>
+      <span className="text-[10px] font-black px-2 py-0.5 rounded bg-teal-50 text-teal-800">Xác minh hiểu bài · không tính điểm</span>
+    </div>
+    <p className="text-[11px] text-teal-800" role="status">Hãy trả lời câu {checkOf} trước để mở câu xác minh này.</p>
+  </div>;
 
   return <>
     {/* Question label + type badge */}
@@ -100,7 +117,10 @@ function QuestionView({question,qi,exam,answer,userAnswers,paper,setPaperPage,fo
           {typeInfo.label}
           {question.points!=null && ' · '+Number(question.points.toFixed(4))+' điểm'}
         </span>
+        {question.check && <span className="text-[10px] font-black px-2 py-0.5 rounded bg-teal-50 text-teal-800">Xác minh hiểu bài · không tính điểm</span>}
       </div>
+      {checkOf ? <p className="text-[11px] text-teal-800 mb-1">Câu hỏi bổ sung cho câu {checkOf}. Khi bạn trả lời câu này, đáp án câu {checkOf} được chốt. Thời gian làm câu này đã được cộng thêm.</p> : null}
+      {locked && <p className="text-[11px] text-gray-500 mb-1" role="status">Đáp án câu này đã chốt vì bạn đã trả lời câu xác minh liên quan.</p>}
       {paper ? <button type="button" className="text-xs text-blue-700 underline" onClick={() => setPaperPage(paper.starts[qi])}>
         {question.content?.startsWith('Câu gốc ') ? question.content : 'Xem trang ' + paper.starts[qi]}
       </button> : <div className="exam-text text-[13px] font-medium mb-3" style={{ fontSize: `${fontSize}px` }}>
@@ -130,6 +150,7 @@ function QuestionView({question,qi,exam,answer,userAnswers,paper,setPaperPage,fo
     {/* ── ESSAY ── */}
     {qType === 'essay' && (
       <textarea
+        {...(guarded && GUARDED_FIELD)}
         value={typeof currentAnswer === 'string' ? currentAnswer : ''}
         onChange={(e) => handleEssayChange(qi, e.target.value)}
         rows={5}
@@ -141,7 +162,7 @@ function QuestionView({question,qi,exam,answer,userAnswers,paper,setPaperPage,fo
 
     {/* ── SHORT ANSWER: value + optional unit ── */}
     {qType === 'short_answer' && (
-      <ShortAnswerInput id={`answer-${qi}`} question={question} answer={currentAnswer} fontSize={fontSize} onChange={(patch) => handleShortAnswerChange(qi, patch)} />
+      <ShortAnswerInput id={`answer-${qi}`} question={question} answer={currentAnswer} fontSize={fontSize} guarded={guarded} onChange={(patch) => handleShortAnswerChange(qi, patch)} />
     )}
 
     {qType === 'dropdown' && (
@@ -195,7 +216,7 @@ function QuestionView({question,qi,exam,answer,userAnswers,paper,setPaperPage,fo
                   {selected ? '✓' : String.fromCharCode(65 + oi)}
                 </span>
               ) : (
-                <span className={`option-badge shrink-0 w-7 h-7 rounded flex items-center justify-center text-xs font-bold border-2  ${
+                <span className={`option-badge shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2  ${
                   selected ? "border-blue-500 bg-blue-600 text-white" : "border-gray-300 text-gray-500 bg-white"
                 }`}>
                   {String.fromCharCode(65 + oi)}

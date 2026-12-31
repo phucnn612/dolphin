@@ -20,7 +20,9 @@ export function gradeExam(questions, answers = {}) {
 
 export function restoreProgress(raw, durationSeconds, now = Date.now()) {
   const progress = JSON.parse(raw);
-  validateQuestions(progress.examSnapshot, false);
+  // Level 2 recovery only needs answers and the server's attempt identifier.
+  if (!(progress.monitored === true && progress.attemptId && Array.isArray(progress.examSnapshot) && !progress.examSnapshot.length))
+    validateQuestions(progress.examSnapshot, false);
   if (!progress.userAnswers || typeof progress.userAnswers !== 'object' || Array.isArray(progress.userAnswers)) throw new Error('Bản lưu câu trả lời không hợp lệ.');
   // Older snapshots have only remaining seconds. Zero must stay expired.
   const deadline = Number.isFinite(progress.deadline) ? progress.deadline

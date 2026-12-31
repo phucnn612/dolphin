@@ -25,6 +25,23 @@ function mathError(text) {
     }
 }
 
+/**
+ * Heuristic for teachers: an understanding check that quotes the main question's correct option
+ * or accepted answer may reveal it. The teacher decides; publishing is not blocked by this.
+ */
+export function checkReveals(questions, index) {
+    let k = index - 1;
+    while (k >= 0 && questions[k]?.check) k--;
+    const main = questions[k];
+    if (!main) return false;
+    const keys = main.type === 'short_answer' ? main.acceptedAnswers || []
+        : (Array.isArray(main.correctAnswer) ? main.correctAnswer : [main.correctAnswer])
+            .filter(i => Number.isInteger(i)).map(i => main.options?.[i]);
+    const check = questions[index];
+    const haystack = [check.content, ...(check.options || [])].map(html => plain(html).replace(/\s+/g, ' ').toLowerCase()).join(' \n ');
+    return keys.map(key => plain(key).replace(/\s+/g, ' ').trim().toLowerCase()).some(key => key.length >= 3 && haystack.includes(key));
+}
+
 export function auditQuestions(questions, {shuffleOptions,shuffleQuestions} = {}) {
     const seen = new Map(), numbers = new Set();
     return questions.map((q,i) => {
@@ -76,6 +93,10 @@ export function auditQuestions(questions, {shuffleOptions,shuffleQuestions} = {}
             }
             const problem = mathError(text);
             if (problem) warnings.add(problem);
+        }
+        if (q.check) {
+            if (q.checkApproved !== true) warnings.add('Câu xác minh chưa được giáo viên duyệt');
+            if (checkReveals(questions, i)) warnings.add('Câu xác minh có thể làm lộ đáp án câu chính');
         }
         return [...warnings];
     });

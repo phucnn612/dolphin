@@ -47,9 +47,12 @@ const log = (message, meta) => console.warn('[dev-api]', message, meta);
 
 const handle = createExamHttpHandler({ service: createExamService(getFirestore()), verifyUser, verifyAppCheck, log });
 
-// AI extraction needs GEMINI_API_KEY in the environment; without it the route answers "unavailable".
+// Document extraction and chat share the server-only provider after authentication.
 let gemini = null;
-const lazyGemini = { generate: (input) => (gemini ??= createGeminiModel()).generate(input) };
+const lazyGemini = {
+  generate: input => (gemini ??= createGeminiModel()).generate(input),
+  chat: contents => (gemini ??= createGeminiModel()).chat(contents),
+};
 const handleImport = createImportHttpHandler({ service: createImportService(getFirestore(), lazyGemini), verifyUser, verifyAppCheck, log });
 
 const server = createServer(async (req, res) => {

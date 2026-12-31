@@ -79,10 +79,20 @@ const MESSAGES = {
 
 /** Reason labels for the teacher's view of a submission. */
 export const VIOLATION_LABELS = {
+  rightHold: 'Giữ chuột phải từ 1 giây',
+  longHold: 'Nhấn giữ chuột lâu trên đề',
+  captureKey: 'Phím chụp màn hình',
+  pointer: 'Chuột rời vùng thi',
+  clipboard: 'Sao chép, cắt hoặc dán',
+  print: 'Yêu cầu in hoặc xem trước bản in',
+  drag: 'Kéo hoặc thả dữ liệu',
+  shortcut: 'Phím tắt bị chặn',
+  pip: 'Cửa sổ hình trong hình',
   screens: 'Màn hình phụ',
   fullscreen: 'Thoát toàn màn hình',
   focus: 'Rời cửa sổ bài thi',
   hidden: 'Rời trang bài thi',
+  tamper: 'Giao diện thi bị chương trình khác thay đổi',
 };
 
 /** { code, message } of the current violation, or null. `hidden` is skipped when every leave is counted separately. */
@@ -116,17 +126,24 @@ export function createViolationTracker(now = Date.now) {
   let report = null;
   const getReport = () => report;
   const raise = (violation) => {
-    incident = { at: now() };
+    incident = { at: now(), code: violation.code };
     getReport()?.violation({ code: violation.code, message: violation.message, at: incident.at, awayMs: null });
   };
   return {
     setReport(next) { report = next; },
     isOpen: () => !!incident,
     raise,
-    resolve() { incident = null; },
+    resolve() { incident = null; hiddenSince = null; },
+    returned() {
+      if (!incident || incident.timed || hiddenSince !== null) return;
+      if (!['hidden', 'focus', 'pointer', 'fullscreen'].includes(incident.code)) return;
+      incident.timed = true;
+      getReport()?.update({awayMs: Math.max(0,now()-incident.at)});
+    },
     reset() { incident = null; hiddenSince = null; },
     /** Page hidden. Returns true when handled here; otherwise the caller runs its normal check. */
     hidden(countEveryLeave) {
+      if (hiddenSince !== null) return true;
       hiddenSince = now();
       if (!countEveryLeave) return false;
       if (incident && now() - incident.at < SAME_EVENT_MS) getReport()?.update({ code: 'hidden', message: MESSAGES.hidden });
@@ -137,7 +154,10 @@ export function createViolationTracker(now = Date.now) {
     visible() {
       const since = hiddenSince;
       hiddenSince = null;
-      if (since != null && incident && incident.at >= since - SAME_EVENT_MS) getReport()?.update({ awayMs: now() - since });
+      if (since != null && incident && !incident.timed && incident.at >= since - SAME_EVENT_MS) {
+        incident.timed=true;
+        getReport()?.update({awayMs:Math.max(0,now()-since)});
+      }
     },
   };
 }
@@ -148,7 +168,8 @@ export function normalizeViolations(list) {
   return list
     .filter(v => v && Object.hasOwn(VIOLATION_LABELS, v.code) && Number.isFinite(v.at))
     .slice(0, 200)
-    .map(v => ({ code: v.code, at: Math.round(v.at), awayMs: Number.isFinite(v.awayMs) && v.awayMs >= 0 ? Math.round(Math.min(v.awayMs, 86400000)) : null }));
+    .map(v => ({ code: v.code, at: Math.round(v.at), awayMs: Number.isFinite(v.awayMs) && v.awayMs >= 0 ? Math.round(Math.min(v.awayMs, 86400000)) : null,
+      ...(Number.isInteger(v.q) && v.q >= 0 && v.q < 1000 && { q: v.q }) }));
 }
 
 /** "45 giây", "2 phút 5 giây" */

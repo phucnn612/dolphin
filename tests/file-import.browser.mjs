@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { createServer } from 'vite';
 import { createRequire } from 'node:module';
+import { FIRESTORE_MOCK } from './helpers/firestoreMock.mjs';
 const { chromium } = createRequire(import.meta.url)(process.argv[2] || 'playwright');
 
 // Mount the real teacher page without an account or any Firestore data.
@@ -17,7 +18,7 @@ const server = await createServer({
       if(id==='firebase/firestore' && importer?.endsWith('TeacherDashboard.jsx')) return '\0draft-db';
     },
     load(id) {
-      if(id==='\0draft-db')return 'export const collection=()=>({}),query=collection,where=collection,doc=collection,updateDoc=collection,getDocs=async()=>({docs:[],forEach:()=>{}});';
+      if(id==='\0draft-db')return FIRESTORE_MOCK;
       if (id.replaceAll('\\','/').endsWith('/features/exams/services/importApi.js')) return `
         export const AI_MAX_BYTES=3000000;
         export async function classify(stems){return {levels:stems.map(()=>1)};}

@@ -25,7 +25,7 @@ pnpm preview
 pnpm lint
 ```
 
-Trợ lý dùng `VITE_GEMINI_API_KEY`. Nhập đề bằng AI dùng `GEMINI_API_KEY` riêng trên máy chủ. Đọc OCR trên máy không gửi tệp tới Gemini. Ảnh đề mới không cần khóa ImgBB. Thiết lập Firebase nằm tại
+Trợ lý dành cho tài khoản đã đăng nhập và chức năng nhập đề bằng AI dùng `GEMINI_API_KEY` trên máy chủ. Không đưa khóa Gemini vào biến `VITE_`. Đọc OCR trên máy không gửi tệp tới Gemini. Ảnh đề mới không cần khóa ImgBB. Thiết lập Firebase nằm tại
 `src/shared/config/firebase.js`. File `.env` được Git bỏ qua.
 
 ## Chỉnh giao diện

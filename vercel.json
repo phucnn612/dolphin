@@ -28,6 +28,58 @@
                     "value": "public, max-age=604800"
                 }
             ]
+        },
+        {
+            "source": "/(.*)",
+            "headers": [
+                {
+                    "key": "X-Content-Type-Options",
+                    "value": "nosniff"
+                },
+                {
+                    "key": "Referrer-Policy",
+                    "value": "strict-origin-when-cross-origin"
+                },
+                {
+                    "key": "Permissions-Policy",
+                    "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=(), fullscreen=(self), window-management=(self), clipboard-read=(self), clipboard-write=(self)"
+                }
+            ]
+        },
+        {
+            "source": "/((?!student/exam/).*)",
+            "headers": [
+                {
+                    "key": "Content-Security-Policy",
+                    "value": "object-src 'none'; base-uri 'self'"
+                }
+            ]
+        },
+        {
+            "source": "/student/exam/(.*)",
+            "headers": [
+                {
+                    "key": "Content-Security-Policy",
+                    "value": "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+                },
+                {
+                    "key": "X-Frame-Options",
+                    "value": "DENY"
+                },
+                {
+                    "key": "Cache-Control",
+                    "value": "no-store"
+                }
+            ]
+        },
+        {
+            "source": "/api/(.*)",
+            "headers": [
+                {
+                    "key": "Cache-Control",
+                    "value": "no-store"
+                }
+            ]
         }
     ]
 }

@@ -1,3 +1,4 @@
+import { monitored, examForStudent } from './strictDelivery.js';
 import { fail, id, publicQuestions, reviewAllowed } from './policy.js';
 
 const urlPrefix='https://dolphin.invalid/media/';
@@ -21,7 +22,7 @@ export function mediaService(db,now,stateId) {
       await batch.commit();
       return {url:urlPrefix+doc.id};
     },
-    async getExamImage(uid,{imageId}) {
+    async getExamImage(uid,{imageId,pageId}) {
       const doc=db.collection('examMedia').doc(id(imageId));
       const asset=(await doc.get()).data();
       const deny=()=>fail('permission-denied','Không có quyền xem ảnh này.');
@@ -35,6 +36,12 @@ export function mediaService(db,now,stateId) {
         const active=attempt.status==='active' && attempt.deadline>now() && !asset.reviewOnly;
         const review=(attempt.status==='submitted' || state.count>1) && exam && reviewAllowed(exam,uid,now());
         if(!active && !review) deny();
+        if (attempt.status === 'active' && monitored(attempt.exam)) {
+          if (!active || !pageId || pageId !== attempt.activePage || attempt.pageUntil <= now() ||
+              !Number.isInteger(attempt.deliveryIndex)) deny();
+          const current = examForStudent(attempt);
+          if (!JSON.stringify([current.questions, current.mathDictionary, current.originalPaper]).includes(urlPrefix + imageId)) deny();
+        }
       }
       const parts=await Promise.all(Array.from({length:asset.chunks},(_,i)=>doc.collection('parts').doc(String(i)).get()));
       if(parts.some(p=>!p.exists)) fail('not-found','Thiếu dữ liệu ảnh.');

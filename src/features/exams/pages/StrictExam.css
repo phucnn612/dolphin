@@ -1,0 +1,55 @@
+/* Do not put the exam underneath a translucent warning or a print preview. */
+.strict-exam-content { display: contents; }
+/* Session states (lost, submitted, expired, offline, locked, page not received) remove the paper. */
+.strict-exam-content[hidden],
+html[data-exam-state]:not([data-exam-state="covered"]) .strict-exam-content { display: none !important; }
+/* Short covers keep the layout and scroll position, so nothing jumps when the paper returns. */
+html[data-exam-state="covered"] .strict-exam-content,
+html[data-exam-state="covered"] .strict-exam-content * { visibility: hidden !important; }
+/* Nothing under the shield can be pointed at, selected or dragged. */
+html[data-exam-shield] .strict-exam-content { pointer-events: none !important; user-select: none !important; }
+/* An opaque black layer over the whole exam area while covered or locked; it takes every click.
+   Static, no animation. Dialogs (lock, confirmations) stay above it. */
+.exam-cover {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  background: #000;
+  color: #9ca3af;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1.5rem;
+  font: 500 15px system-ui, sans-serif;
+  user-select: none;
+}
+html[data-exam-state="covered"] .exam-cover,
+html[data-exam-state="locked"] .exam-cover { display: flex; }
+.exam-watermark {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  z-index: 40;
+  overflow: hidden;
+  color: rgb(19 47 83 / 11%);
+  font: 600 clamp(11px, 1.35vw, 19px) system-ui, sans-serif;
+}
+/* Above images and formulas, light enough to read through, never in the way of the pointer. */
+.exam-watermark span {
+  position: absolute;
+  white-space: nowrap;
+  transform: translate(-50%, -50%) rotate(-24deg);
+  transition: left 1.2s ease-in-out, top 1.2s ease-in-out;
+  text-shadow: 0 0 1px rgb(255 255 255 / 35%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .exam-watermark span { transition: none; }
+}
+@media print {
+  .strict-exam-content, .exam-watermark, .exam-cover { display: none !important; }
+  body:has(.strict-exam-content) { display: none !important; }
+  /* Browsers without :has() still print nothing of a monitored attempt. */
+  html[data-exam-state] body, html.exam-strict-active body { display: none !important; }
+}

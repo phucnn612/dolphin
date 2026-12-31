@@ -1,13 +1,15 @@
+import LiveExamAlerts from '../components/LiveExamAlerts';
+import IntegrityLog, { LevelBadge } from '../components/IntegrityLog';
+import CheckSummary from '../components/CheckSummary';
+import useExamAlerts from '../hooks/useExamAlerts';
+import { reviewState } from '../utils/integrityReport';
 import KeyReview from '../components/KeyReview';
 import { withTimeout, timestampDate, timestampMillis } from '@/shared/utils/runtimeSafety';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { ownsExam, accessErrorMessage } from '../utils/examAccess';
 import { finishExpiredAttempts } from '../services/examApi';
-import { VIOLATION_LABELS, formatAway, normalizeViolations } from '../utils/examSecurity';
+import { VIOLATION_LABELS, formatAway, normalizeViolations, securityLevel } from '../utils/examSecurity';
 
-/** "Rời trang bài thi · 45 giây" for each recorded violation */
-const violationLines = (sub) => normalizeViolations(sub.violations)
-    .map(v => `${VIOLATION_LABELS[v.code]} · ${v.awayMs == null ? 'không rõ thời gian' : formatAway(v.awayMs)}`);
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
 import { db } from "@/shared/config/firestore";
@@ -25,6 +27,14 @@ const getAttemptNumber = (sub, allSubs) => {
     return index !== -1 ? index + 1 : 1;
 };
 
+function violationLines(sub) {
+    return normalizeViolations(sub.violations).map(v => {
+        const at = new Date(v.at).toLocaleTimeString('vi-VN', { hour12: false });
+        const duration = v.awayMs == null ? '' : ' · ' + formatAway(v.awayMs);
+        return at + ' · ' + VIOLATION_LABELS[v.code] + duration;
+    });
+}
+
 export default function ExamSubmissions() {
     const { examId } = useParams();
     const { currentUser } = useAuth();
@@ -36,6 +46,9 @@ export default function ExamSubmissions() {
     const [examTitle, setExamTitle] = useState("");
     const [exam, setExam] = useState(null);
     const fetchGeneration = useRef(0);
+    // Shared feed for the live strip, the monitoring panel and the level shown per submission.
+    const monitoring = useExamAlerts(examId, !loadError && loadedFor === accessKey && securityLevel(exam) === 'strict');
+    const alertsById = new Map(monitoring.alerts.map(alert => [alert.id, alert]));
 
     const fetchSubmissions = useCallback(async () => {
         const request = ++fetchGeneration.current;
@@ -109,7 +122,7 @@ export default function ExamSubmissions() {
 
         // 1. Định nghĩa tiêu đề các cột (Header)
         const headers = ["Hang", "ID Dinh Danh", "Ten Hoc Sinh", "Lan Thi", "Diem So", "So Cau Dung", "Tong So Cau"];
-        if (exam?.isAntiCheat) {
+        if (securityLevel(exam) === 'strict') {
             headers.push("Giam Sat");
         }
         headers.push("Thoi Gian Nop");
@@ -127,10 +140,11 @@ export default function ExamSubmissions() {
                 sub.totalQuestions
             ];
 
-            if (exam?.isAntiCheat) {
+            if (securityLevel(exam) === 'strict') {
                 const details = violationLines(sub);
-                const status = sub.cheatCount > 0 ? `Vi pham thoat tab ${sub.cheatCount} lan${details.length ? `: ${details.join('; ')}` : ''}` : "Hop le";
-                rowData.push(`"${status}"`);
+                const status = [(sub.cheatCount || 0) + ' sự kiện', ...details];
+                if (sub.recoveries) status.push('Khôi phục sau gián đoạn ' + sub.recoveries + ' lần');
+                rowData.push('"' + status.join(' | ') + '"');
             }
 
             rowData.push(`"${time}"`);
@@ -195,6 +209,10 @@ export default function ExamSubmissions() {
                 </div>
             </div>
 
+            {!loadError && loadedFor === accessKey && securityLevel(exam) === 'strict' && <>
+                <LiveExamAlerts key={accessKey} alerts={monitoring.alerts} error={monitoring.error}/>
+                <IntegrityLog key={'log-' + accessKey} examId={examId} examTitle={examTitle} alerts={monitoring.alerts} error={monitoring.error}/>
+            </>}
             {!loadError && exam && <KeyReview key={accessKey} examId={examId} submissions={submissions} refresh={fetchSubmissions}/>}
             {submissions.length === 0 && !loadError ? (
                 <div className="text-center py-10 bg-gray-50 rounded border border-dashed border-gray-300">
@@ -210,7 +228,8 @@ export default function ExamSubmissions() {
                                 <th className="p-4 font-bold">Lần thi</th>
                                 <th className="p-4 font-bold">Điểm số</th>
                                 <th className="p-4 font-bold">Câu đúng</th>
-                                {exam?.isAntiCheat && <th className="p-4 font-bold">Giám sát</th>}
+                                {exam?.verifyUnderstanding && <th className="p-4 font-bold">Xác minh</th>}
+                                {securityLevel(exam) === 'strict' && <th className="p-4 font-bold">Giám sát</th>}
                                 <th className="p-4 font-bold">Thời gian nộp</th>
                                 <th className="p-4 font-bold text-right">Thao tác</th>
                             </tr>
@@ -233,16 +252,17 @@ export default function ExamSubmissions() {
                                     <td data-label="Câu đúng" className="p-4 text-gray-600 font-medium">
                                         {sub.correctCount} / {sub.totalQuestions}
                                     </td>
-                                    {exam?.isAntiCheat && (
+                                    {exam?.verifyUnderstanding && <td data-label="Xác minh" className="p-4"><CheckSummary key={sub.keyVersion ?? 0} submissionId={sub.id}/></td>}
+                                    {securityLevel(exam) === 'strict' && (
                                         <td data-label="Giám sát" className="p-4">
                                             {sub.cheatCount > 0 ? (
                                                 <div className="flex flex-col items-start gap-1">
                                                     <span className="px-2 py-1 bg-red-100 text-red-700 font-semibold rounded text-sm whitespace-nowrap">
-                                                        Thoát tab {sub.cheatCount} lần
+                                                        {sub.cheatCount} sự kiện
                                                     </span>
                                                     {violationLines(sub).length > 0 && (
                                                         <details className="text-xs text-gray-600">
-                                                            <summary className="cursor-pointer text-red-700">Xem lý do và thời gian rời</summary>
+                                                            <summary className="cursor-pointer text-red-700">Xem thời điểm và lý do</summary>
                                                             <ol className="list-decimal pl-5 mt-1 space-y-0.5">
                                                                 {violationLines(sub).map((line, i) => <li key={i}>{line}</li>)}
                                                             </ol>
@@ -251,8 +271,19 @@ export default function ExamSubmissions() {
                                                 </div>
                                             ) : (
                                                 <span className="px-2 py-1 bg-green-100 text-green-700 font-semibold rounded text-sm">
-                                                    Hợp lệ
+                                                    Chưa ghi nhận sự kiện
                                                 </span>
+                                            )}
+                                            {alertsById.get(sub.id) && (
+                                                <p className="text-xs text-gray-600 mt-1 flex flex-wrap items-center gap-1">
+                                                    Mức xem xét: <LevelBadge level={alertsById.get(sub.id).level || 0}/>
+                                                    {reviewState(alertsById.get(sub.id)) === 'reviewed' && <span className="text-emerald-700">Đã xem xét</span>}
+                                                </p>
+                                            )}
+                                            {sub.recoveries > 0 && (
+                                                <p className="text-xs text-gray-600 mt-1">
+                                                    Khôi phục sau gián đoạn {sub.recoveries} lần. Có thể do mất mạng hoặc đóng trang.
+                                                </p>
                                             )}
                                         </td>
                                     )}
