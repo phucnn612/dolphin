@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import useDocumentTitle from '@/shared/hooks/useDocumentTitle';
 import DocumentModal from '@/shared/components/DocumentModal';
+import { useAuth } from '@/features/auth/hooks/useAuth';
 import { footerDocuments } from '../content/footerContent';
+
+// The lists need the exam API; a visitor who is not signed in does not load it.
+const HomeShelves = lazy(() => import('../components/HomeShelves'));
 
 const resources = [
   ['guide', 'Hướng dẫn'], ['support', 'Hỗ trợ'],
@@ -11,6 +15,7 @@ const resources = [
 
 export default function LandingPage() {
   useDocumentTitle('Dolphin | Đề thi');
+  const { currentUser, loading } = useAuth();
   const [activeDoc, setActiveDoc] = useState(null);
   return (
     <div className="home page-width">
@@ -30,6 +35,8 @@ export default function LandingPage() {
           <Link className="button-secondary" to="/student?view=history">Lịch sử bài làm</Link>
         </div>
       </section>
+      {currentUser ? <Suspense fallback={null}><HomeShelves key={currentUser.uid} /></Suspense>
+        : !loading && <div className="home-shelf"><p className="doc-note"><Link to="/login">Đăng nhập</Link> để xem đề thi và tài liệu mới đăng.</p></div>}
       <footer className="action-row">
         {resources.map(([key, label]) => (
           <button key={key} onClick={() => setActiveDoc(key)}>{label}</button>

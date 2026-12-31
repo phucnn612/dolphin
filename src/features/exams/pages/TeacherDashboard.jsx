@@ -46,6 +46,7 @@ import { reviewQuestionKinds } from "../utils/codeReview";
 import DropdownEditor from "../components/DropdownEditor";
 import ExamMenu from "../components/ExamMenu";
 import { toggleShared } from "../services/shareExam";
+import { shrinkPicture } from "../utils/shrinkPicture";
 import RichTextEditor from "@/shared/components/RichTextEditor";
 import { htmlToPlain, normalizeQuestionExplanation, normalizeExplanation } from "@/shared/utils/richText";
 import useDocumentTitle from "@/shared/hooks/useDocumentTitle";
@@ -1044,7 +1045,7 @@ const moveQuestion = (from, to) => {
         }
         if(images.size+(originalPaper?.pages.length||0)>490) throw new Error('Đề vượt 490 ảnh. Hãy chia nhỏ đề.');
         await mapConcurrent([...images.keys()],async data=>{
-            const {url}=await storeImage(data);
+            const {url}=await storeImage(await shrinkPicture(data));
             images.set(data,url);
         },3);
         const replace=s=>s.replace(token,(_,data)=>'[IMG: '+images.get(data)+']');

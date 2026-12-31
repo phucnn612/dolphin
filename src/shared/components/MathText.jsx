@@ -13,7 +13,7 @@ import 'katex/dist/katex.min.css'; // loaded with the first math on screen, not 
 import 'katex/contrib/mhchem';
 import katex from 'katex';
 import ExamImage from './ExamImage';
-import { Component, memo, useMemo } from 'react';
+import { Component, memo, useMemo, useState } from 'react';
 import { normalizeUnicodeToLatex, normalizeWordMangledMath, tokenizeMath } from '../math/mathUtils';
 
 // Rendered KaTeX HTML by formula, shared by every MathText: a question re-mounted on the next
@@ -47,7 +47,14 @@ function KatexMath({ math, block }) {
     : <span data-testid="react-katex" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-const IMG_STYLE = { maxWidth: '100%', height: 'auto', display: 'inline-block', margin: '0 5px', verticalAlign: 'middle' };
+/** A picture in a question: a moderate size, and as wide as the paper after a click. In an answer the click picks the answer. */
+function Picture({ src }) {
+  const [large, setLarge] = useState(false);
+  const [figure, setFigure] = useState(false);
+  return <ExamImage src={src} alt="Hình minh họa trong đề" loading="lazy" decoding="async" className="exam-picture" data-large={large || undefined} data-figure={figure || undefined}
+    onLoad={e => setFigure(e.currentTarget.naturalWidth > 240 || e.currentTarget.naturalHeight > 120)}
+    onClick={e => { if (!e.target.closest('.cursor-pointer, button, label, a')) setLarge(!large); }} />;
+}
 
 function MathText({ text, className = '' }) {
   const tokens = useMemo(() => {
@@ -78,7 +85,7 @@ function MathText({ text, className = '' }) {
           );
         }
         if (token.type === 'image') {
-          return <ExamImage key={i} src={token.content} alt="Hình minh họa trong đề" loading="lazy" decoding="async" style={IMG_STYLE} />;
+          return <Picture key={i} src={token.content} />;
         }
         return (
           <MathErrorBoundary key={i} fallback={`$${token.content}$`}>

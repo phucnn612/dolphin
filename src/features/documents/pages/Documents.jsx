@@ -1,29 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { deleteDocument, listDocuments } from '@/features/exams/services/examApi';
+import { listDocuments } from '@/features/exams/services/examApi';
+import DocumentCard from '../components/DocumentCard';
 import DocumentUpload from '../components/DocumentUpload';
 import DocumentViewer from '../components/DocumentViewer';
+import { removeDocument } from '../services/removeDocument';
 import { ACCEPT } from '../services/toPdf';
-
-const date = time => new Date(time).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-const rights = info => [info.audience === 'chosen' && 'Riêng tư', (info.mine ? !info.allowDownload : !info.canDownload) && 'Chỉ xem'].filter(Boolean).join(' · ');
-
-/** First page on top, the pages behind it showing as stacked sheets. */
-function Card({ document: info, onOpen }) {
-  const behind = Math.min(2, info.pages - 1);
-  return (
-    <li>
-      <button type="button" className="doc-card" onClick={onOpen}>
-        <span className="doc-stack">
-          {Array.from({ length: behind }, (_, i) => <span key={i} className="doc-sheet" data-layer={behind - i} />)}
-          <span className="doc-sheet doc-front"><img src={info.thumb} alt="" loading="lazy" /></span>
-        </span>
-        <span className="doc-title">{info.title}</span>
-        <span className="doc-meta">{info.authorName} · {date(info.publishedAt)}</span>
-        {rights(info) && <span className="doc-badge">{rights(info)}</span>}
-      </button>
-    </li>
-  );
-}
 
 export default function Documents() {
   const [list, setList] = useState({ documents: [], more: false });
@@ -57,12 +38,9 @@ export default function Documents() {
   }, [typed]);
 
   const remove = async () => {
-    if (!window.confirm(`Xóa "${opened.title}"? Không lấy lại được.`)) return;
-    try {
-      await deleteDocument({ documentId: opened.id });
-      setList(current => ({ ...current, documents: current.documents.filter(d => d.id !== opened.id) }));
-      setOpened(null);
-    } catch (e) { window.alert(e.message); }
+    if (!await removeDocument(opened)) return;
+    setList(current => ({ ...current, documents: current.documents.filter(d => d.id !== opened.id) }));
+    setOpened(null);
   };
 
   const change = next => {
@@ -86,7 +64,7 @@ export default function Documents() {
       {error && <p role="alert" className="doc-error">{error} <button type="button" className="button-secondary" onClick={() => load()}>Thử lại</button></p>}
       {!loading && !error && !list.documents.length && <p className="doc-note">{search ? `Không tìm thấy tài liệu nào cho "${search}".` : 'Chưa có tài liệu nào.'}</p>}
       <ul className="documents-grid">
-        {list.documents.map(info => <Card key={info.id} document={info} onOpen={() => setOpened(info)} />)}
+        {list.documents.map(info => <DocumentCard key={info.id} document={info} onOpen={() => setOpened(info)} />)}
       </ul>
       {loading && <p role="status" className="doc-note">Đang tải danh sách…</p>}
       {!loading && list.more && <button type="button" className="button-secondary" onClick={() => load(list.next)}>Xem thêm</button>}

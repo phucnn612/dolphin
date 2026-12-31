@@ -46,7 +46,8 @@ export function sharedExams(db, now) {
       });
     },
 
-    async listSharedExams(uid, { before, search = '' } = {}) {
+    async listSharedExams(uid, { before, search = '', limit } = {}) {
+      const size = Number.isInteger(limit) && limit > 0 && limit < PAGE ? limit : PAGE;
       if (typeof search !== 'string' || search.length > 100) fail('invalid-argument', 'Từ khóa tìm kiếm quá dài.');
       const admin = await isAdmin(uid), asked = search.trim();
       const newest = count => exams().orderBy('publicAt', 'desc').where('publicAt', '>', 0).select(...FIELDS).limit(count);
@@ -60,17 +61,17 @@ export function sharedExams(db, now) {
       let cursor = Number.isFinite(before) ? before : null, more = false;
       // Exams no longer open are skipped here, so several reads may make up one page.
       for (let round = 1; ; round++) {
-        const query = newest(PAGE + 1);
+        const query = newest(size + 1);
         const { docs } = await (cursor === null ? query : query.where('publicAt', '<', cursor)).get();
         for (const doc of docs) {
           const exam = doc.data();
           if (isShared(exam, now())) {
-            if (listed.length === PAGE) { more = true; break; }
+            if (listed.length === size) { more = true; break; }
             listed.push([doc.id, exam]);
           }
           cursor = exam.publicAt;
         }
-        if (more || docs.length <= PAGE) break;
+        if (more || docs.length <= size) break;
         if (round === 5) { more = true; break; }
       }
       return { more, next: cursor, exams: listed.map(entry => card(uid, admin, entry)) };

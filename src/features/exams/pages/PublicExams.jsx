@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import useDocumentTitle from '@/shared/hooks/useDocumentTitle';
 import { listSharedExams, shareExam } from '../services/examApi';
+import SharedExamCard from '../components/SharedExamCard';
 import SharePicker from '../components/SharePicker';
-
-const date = time => new Date(time).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-const moment = time => new Date(time).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
 
 /** Exams that teachers gave to everyone. */
 export default function PublicExams() {
@@ -60,18 +57,7 @@ export default function PublicExams() {
       {error && <p role="alert" className="doc-error">{error} <button type="button" className="button-secondary" onClick={() => load()}>Thử lại</button></p>}
       {!loading && !error && !list.exams.length && <p className="doc-note">{search ? `Không tìm thấy đề nào cho "${search}".` : 'Chưa có đề thi nào được đăng.'}</p>}
       <ul className="shared-exams">
-        {list.exams.map(exam => (
-          <li key={exam.id}>
-            <h2>{exam.title}</h2>
-            <p>{exam.questionCount} câu · {exam.duration} phút</p>
-            <p className="doc-meta">{exam.teacherName} · {date(exam.publicAt)}</p>
-            <div className="action-row">
-              {exam.opensAt ? <span className="doc-badge">Mở lúc {moment(exam.opensAt)}</span>
-                : <Link className="button-primary" to={`/student/exam/${exam.id}`} aria-label={`Làm bài ${exam.title}`}>Làm bài</Link>}
-              {exam.canRemove && <button type="button" className="button-secondary" onClick={() => remove(exam)} aria-label={`Gỡ ${exam.title}`}>Gỡ</button>}
-            </div>
-          </li>
-        ))}
+        {list.exams.map(exam => <SharedExamCard key={exam.id} exam={exam} onRemove={remove} />)}
       </ul>
       {loading && <p role="status" className="doc-note">Đang tải danh sách…</p>}
       {!loading && list.more && <button type="button" className="button-secondary" onClick={() => load(list.next)}>Xem thêm</button>}

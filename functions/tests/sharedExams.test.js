@@ -42,6 +42,9 @@ test('the list comes in pages, and an admin can take any exam away', async () =>
   const first = await api.listSharedExams('s'), second = await api.listSharedExams('s', { before: first.next });
   assert.deepEqual([first.exams.length, first.more, second.exams.length, second.more], [24, true, 6, false]);
   assert.equal(new Set([...first.exams, ...second.exams].map(e => e.id)).size, 30);
+  const few = await api.listSharedExams('s', { limit: 6 });
+  assert.deepEqual([few.exams.map(e => e.id), few.more], [['e29', 'e28', 'e27', 'e26', 'e25', 'e24'], true]);
+  assert.equal((await api.listSharedExams('s', { limit: 999 })).exams.length, 24);
   await api.shareExam('boss', { examId: 'e3', shared: false });
   assert.equal(rows.get('exams/e3').publicAt, null);
   await assert.rejects(api.shareExam('boss', { examId: 'e3', shared: true }), refused('permission-denied'));

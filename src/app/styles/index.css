@@ -106,6 +106,9 @@ html { scrollbar-gutter: stable; }
 .home section { padding: 26px 0; display: flex; gap: 16px; align-items: center; border-top: 1px solid var(--line); }
 .home section h2 { width: 168px; }
 .home section .button-primary { min-width: 150px; }
+.home-shelf { padding: 26px 0; border-top: 1px solid var(--line); }
+.home-shelf-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.home-shelf :is(.shared-exams, .documents-grid) { margin-bottom: 0; }
 .home footer { padding-block: 20px; border-top: 1px solid var(--line); gap: 8px 24px; }
 .home footer :is(button,a) { padding: 5px 0; color: var(--muted); background: none; border: 0; font-size: 14px; }
 .home footer button:hover { color: var(--accent); text-decoration: underline; }
@@ -465,6 +468,15 @@ html { scrollbar-gutter: stable; }
 .export-sheet .rich-text-content [class^="tok-"] { color: inherit; font-style: normal; }
 @media print { .export-paper .action-row { display: none; } .export-sheet { padding: 0; } @page { margin: 16mm; } }
 
+/* Pictures inside questions: no larger than needed to read them; a click shows them as wide as the paper. */
+.exam-picture { display: inline-block; vertical-align: middle; width: auto; height: auto; max-width: min(100%, 480px); max-height: 320px; margin: 4px 5px; cursor: zoom-in; }
+/* A real figure stands on its own line; a small symbol stays in the sentence. */
+.exam-picture[data-figure] { display: block; margin: 8px 0; }
+.exam-picture[data-large] { max-width: 100%; max-height: none; cursor: zoom-out; }
+:is(.cursor-pointer, button, label, a) .exam-picture { cursor: inherit; }
+/* Several answers with a picture each should fit on one screen. */
+:is(.option-badge ~ *, label) .exam-picture:not([data-large]) { max-width: min(100%, 300px); max-height: 180px; }
+
 /* Flagged question: one red corner on its number box. */
 .flag-corner { position: absolute; top: 0; right: 0; border-top: 11px solid #dc2626; border-left: 11px solid transparent; border-top-right-radius: 3px; }
 
@@ -475,7 +487,7 @@ html { scrollbar-gutter: stable; }
 /* The "Đề thi" page: exams open to everyone. */
 .shared-exams { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; list-style: none; padding: 0; margin: 0 0 24px; }
 .shared-exams li { display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: white; font-size: 14px; }
-.shared-exams h2 { font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.shared-exams :is(h2, h3) { font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
 .shared-exams .action-row { margin-top: auto; padding-top: 10px; }
 .share-list { list-style: none; padding: 0; margin: 12px 0; max-height: 50dvh; overflow-y: auto; }
 .share-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }

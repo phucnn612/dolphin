@@ -157,7 +157,8 @@ export function documentService(db, now = Date.now, files = r2Store()) {
       return {};
     },
 
-    async listDocuments(uid, { before, search = '' } = {}) {
+    async listDocuments(uid, { before, search = '', limit } = {}) {
+      const size = Number.isInteger(limit) && limit > 0 && limit < PAGE ? limit : PAGE;
       if (typeof search !== 'string' || search.length > 100) fail('invalid-argument', 'Từ khóa tìm kiếm quá dài.');
       const admin = (await db.collection('users').doc(uid).get()).data()?.role === 'admin';
       if (search.trim()) return { more: false, next: null, documents: (await find(uid, search)).map(entry => card(uid, admin, entry)) };
@@ -168,16 +169,16 @@ export function documentService(db, now = Date.now, files = r2Store()) {
         // Only published documents have publishedAt, so unfinished uploads never appear.
         let query = documents().orderBy('publishedAt', 'desc');
         if (cursor !== null) query = query.where('publishedAt', '<', cursor);
-        const { docs } = await query.limit(PAGE + 1).get();
+        const { docs } = await query.limit(size + 1).get();
         for (const doc of docs) {
           const data = doc.data();
           if (canView(uid, data)) {
-            if (visible.length === PAGE) { more = true; break; }
+            if (visible.length === size) { more = true; break; }
             visible.push([doc.id, data]);
           }
           cursor = data.publishedAt;
         }
-        if (more || docs.length <= PAGE) break;
+        if (more || docs.length <= size) break;
         if (round === 5) { more = true; break; }
       }
       return {
