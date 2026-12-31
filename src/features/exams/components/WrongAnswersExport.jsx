@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import RichTextRenderer from '@/shared/components/RichTextRenderer';
-import { getExamImage } from '../services/examApi';
+import { examImages } from '@/shared/utils/examImages';
 import { wrongAnswerItems, wrongAnswersFileName } from '../utils/wrongAnswers';
 
 const PROTECTED = /https:\/\/dolphin\.invalid\/media\/([A-Za-z0-9]{20})/g;
@@ -11,7 +11,7 @@ async function embedImages(items) {
   const json = JSON.stringify(items);
   const found = new Map(Array.from(json.matchAll(PROTECTED), m => [m[0], m[1]]));
   const data = new Map();
-  for (const [url, imageId] of found) data.set(url, (await getExamImage({ imageId })).data);
+  await Promise.all(Array.from(found, async ([url, imageId]) => data.set(url, await examImages.load(imageId))));
   return found.size ? JSON.parse(json.replace(PROTECTED, url => data.get(url))) : items;
 }
 

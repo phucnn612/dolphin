@@ -51,6 +51,7 @@ createRoot(document.getElementById('root')).render(
 const apiFixture = `
 const exam = {title:'Recovery exam',teacherId:'teacher',teacherName:'Teacher',duration:5,attemptLimit:1,securityLevel:'off',accessType:'public',questionCount:2,examFlow:{mode:'single',allowBack:true},questions:[{type:'essay',content:'First question'},{type:'essay',content:'Second question'}]};
 if(new URLSearchParams(location.search).has('strict'))exam.securityLevel='strict';
+export const getExamImages=async()=>({links:{}});
 export const getExamImage=async ({imageId})=>{
   if(imageId!=='localPrivatePage0001') throw Error('bad id');
   return {data:'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='};

@@ -12,6 +12,22 @@ const filesTotal=db=>db.collection('documentStats').doc('files');
 
 export function mediaService(db,now,stateId,files=r2Store()) {
   const get=async (col,key)=>(await db.collection(col).doc(id(key)).get()).data();
+  /** What someone may see of an exam's pictures, and whether the browser may keep them for a while. */
+  const access=async (uid,{teacherId,examId},pageId)=>{
+    if(uid===teacherId) return {keep:true,sees:()=>true};
+    const none={keep:false,sees:()=>false};
+    const [state,exam]=await Promise.all([get('attemptStates',stateId(uid,examId)),get('exams',examId)]);
+    const attempt=state?.activeId && await get('attempts',state.activeId);
+    if(!attempt || attempt.studentId!==uid || attempt.examId!==examId) return none;
+    const active=attempt.status==='active' && attempt.deadline>now();
+    const review=(attempt.status==='submitted' || state.count>1) && exam && reviewAllowed(exam,uid,now());
+    if(attempt.status==='active' && monitored(attempt.exam)){
+      if(!active || !pageId || pageId!==attempt.activePage || attempt.pageUntil<=now() || !Number.isInteger(attempt.deliveryIndex)) return none;
+      const current=examForStudent(attempt), shown=JSON.stringify([current.questions,current.mathDictionary,current.originalPaper]);
+      return {keep:false,sees:(imageId,asset)=>!asset.reviewOnly && shown.includes(urlPrefix+imageId)};
+    }
+    return {keep:!monitored(attempt.exam) && !monitored(exam),sees:(imageId,asset)=>Boolean((active && !asset.reviewOnly) || review)};
+  };
   return {
     async storeExamImage(uid,{data}) {
       const profile=await get('users',uid);
@@ -38,30 +54,29 @@ export function mediaService(db,now,stateId,files=r2Store()) {
       await batch.commit();
       return {url:urlPrefix+doc.id};
     },
+    /** Links to several pictures of one page. One that may not be seen, or is not in R2, is left out. */
+    async getExamImages(uid,{imageIds,pageId}) {
+      if(!Array.isArray(imageIds) || !imageIds.length || imageIds.length>40) fail('invalid-argument','Danh sách ảnh không hợp lệ.');
+      const found=await db.getAll(...[...new Set(imageIds)].map(key=>db.collection('examMedia').doc(id(key))));
+      const rules=new Map(), links={};
+      await Promise.all(found.map(async snapshot=>{
+        const asset=snapshot.data();
+        if(!asset?.examId || !asset.bytes || !files) return;
+        const key=asset.examId+'/'+asset.teacherId;
+        if(!rules.has(key)) rules.set(key,access(uid,asset,pageId));
+        const rule=await rules.get(key);
+        if(rule.sees(snapshot.id,asset)) links[snapshot.id]=files.imageLink(snapshot.id,rule.keep);
+      }));
+      return {links};
+    },
     async getExamImage(uid,{imageId,pageId,link}) {
       const doc=db.collection('examMedia').doc(id(imageId));
       const asset=(await doc.get()).data();
-      const deny=()=>fail('permission-denied','Không có quyền xem ảnh này.');
-      if(!asset?.examId) deny();
-      if(uid!==asset.teacherId){
-        const state=await get('attemptStates',stateId(uid,asset.examId));
-        if(!state?.activeId) deny();
-        const attempt=await get('attempts',state.activeId);
-        if(attempt?.studentId!==uid || attempt.examId!==asset.examId) deny();
-        const exam=await get('exams',asset.examId);
-        const active=attempt.status==='active' && attempt.deadline>now() && !asset.reviewOnly;
-        const review=(attempt.status==='submitted' || state.count>1) && exam && reviewAllowed(exam,uid,now());
-        if(!active && !review) deny();
-        if (attempt.status === 'active' && monitored(attempt.exam)) {
-          if (!active || !pageId || pageId !== attempt.activePage || attempt.pageUntil <= now() ||
-              !Number.isInteger(attempt.deliveryIndex)) deny();
-          const current = examForStudent(attempt);
-          if (!JSON.stringify([current.questions, current.mathDictionary, current.originalPaper]).includes(urlPrefix + imageId)) deny();
-        }
-      }
+      const rule=asset?.examId && await access(uid,asset,pageId);
+      if(!rule || !rule.sees(imageId,asset)) fail('permission-denied','Không có quyền xem ảnh này.');
       if(asset.bytes){
         if(!files) fail('unavailable','Kho ảnh đang tạm ngưng. Vui lòng thử lại sau.');
-        if(link===true) return {url:files.imageLink(doc.id)};
+        if(link===true) return {url:files.imageLink(doc.id,rule.keep)};
         // Pages opened before R2, and networks that block it, get the picture through this server.
         const bytes=await files.getImage(doc.id);
         if(!bytes) fail('not-found','Thiếu dữ liệu ảnh.');

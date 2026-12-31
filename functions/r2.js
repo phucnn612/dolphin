@@ -5,7 +5,7 @@ import { createHash, createHmac } from 'node:crypto';
 
 const LINK_SECONDS = 300;
 const IMAGE_LINK_SECONDS = 60; // fetched at once; a passed-on link to an exam picture dies quickly
-const COVER_SECONDS = 1800;
+const KEEP_SECONDS = 1800;
 /** Everything the web keeps in R2, in bytes: 9 GB, because R2 charges for what goes over its free 10 GB. */
 export const R2_TOTAL = 9e9;
 const hex = text => createHash('sha256').update(text).digest('hex');
@@ -39,6 +39,11 @@ export function r2Store(env = process.env, request = fetch, now = Date.now) {
   const cover = key => `/${bucket}/covers/${key}`;
   const picture = key => `/${bucket}/images/${key}`;
   const link = (method, path, more) => signedLink({ method, host, path, accessKeyId, secretAccessKey, ...more });
+  // The same link for half an hour, so that a browser shows the picture it already has. It works for up to an hour.
+  const lasting = (path, query) => link('GET', path, {
+    now: Math.floor(now() / 1000 / KEEP_SECONDS) * KEEP_SECONDS * 1000, expires: 2 * KEEP_SECONDS,
+    query: { ...query, 'response-cache-control': `private, max-age=${KEEP_SECONDS}` },
+  });
   const send = async (method, path, headers = {}, content) => {
     const response = await request(link(method, path, { headers }), { method, headers, body: content });
     const body = await response.text();
@@ -61,13 +66,11 @@ export function r2Store(env = process.env, request = fetch, now = Date.now) {
     },
     async remove(key) { await Promise.all([kept, waiting, cover].map(path => send('DELETE', path(key)))); },
     putCover: (key, bytes) => send('PUT', cover(key), { 'content-type': 'image/jpeg' }, bytes),
-    /** The same link for half an hour, so that a browser shows the cover it already has. It works for up to an hour. */
-    coverLink: key => link('GET', cover(key), {
-      now: Math.floor(now() / 1000 / COVER_SECONDS) * COVER_SECONDS * 1000, expires: 2 * COVER_SECONDS,
-      query: { 'response-content-type': 'image/jpeg', 'response-cache-control': `private, max-age=${COVER_SECONDS}` },
-    }),
+    coverLink: key => lasting(cover(key), { 'response-content-type': 'image/jpeg' }),
     putImage: (key, bytes, type) => send('PUT', picture(key), { 'content-type': type }, bytes),
-    imageLink: key => link('GET', picture(key), { expires: IMAGE_LINK_SECONDS, query: { 'response-cache-control': 'no-store' } }),
+    /** `keep`: the browser may show it again without asking, as for a cover. Never for a monitored exam. */
+    imageLink: (key, keep = false) => (keep ? lasting(picture(key))
+      : link('GET', picture(key), { expires: IMAGE_LINK_SECONDS, query: { 'response-cache-control': 'no-store' } })),
     async getImage(key) {
       const response = await request(link('GET', picture(key)), { method: 'GET' });
       if (response.status === 404) return null;

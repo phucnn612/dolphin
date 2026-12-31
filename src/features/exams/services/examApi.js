@@ -24,22 +24,21 @@ const call = name => async input => {
   return body;
 };
 export const storeExamImage = call('storeExamImage');
-const askExamImage = call('getExamImage');
-/** The picture as a data URL. It comes straight from the file store; a network that blocks it gets it through the server. */
-export async function getExamImage(input) {
-  const { url, data } = await askExamImage({ ...input, link: true });
-  if (!url) return { data };
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
-    if (!response.ok) throw new Error(`Image: ${response.status}`);
-    const blob = await response.blob();
-    return { data: await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    }) };
-  } catch { return askExamImage(input); }
+/** One picture as a data URL, through this server. */
+export const getExamImage = call('getExamImage');
+/** Links to several pictures in the file store. */
+export const getExamImages = call('getExamImages');
+/** A picture from its link, as a data URL. */
+export async function downloadImage(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error(`Image: ${response.status}`);
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
 }
 export const publishExam = call('publishExam');
 export const getExamInfo = call('getExamInfo');

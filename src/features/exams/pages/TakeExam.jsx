@@ -21,6 +21,8 @@ import { OriginalPaper } from '../components/OriginalPaper';
 import { storageOperation } from '@/shared/utils/runtimeSafety';
 import { openDelivery, restoredAnswers, pendingChecks, applyReveal } from '../utils/examDelivery';
 import { ExamImageAccess } from '@/shared/components/ExamImageAccess';
+import { examImages } from '@/shared/utils/examImages';
+import useImagesAhead from '../hooks/useImagesAhead';
 
 import { getExamInfo, startAttempt, saveAnswers, submitAttempt } from '../services/examApi';
 import { readExamProgress, removeExamProgress } from '../utils/examProgress';
@@ -423,6 +425,9 @@ export default function TakeExam() {
   const visibleStart = paged ? pageStart(page, flow) : 0;
   const visibleEnd = paged ? pageEnd(page, flow, totalQuestions) : totalQuestions;
   const isLastPage = page >= flow.totalPages - 1;
+  // A monitored exam delivers one page at a time: only its pictures may be read, and they go with the window.
+  useImagesAhead(hasStarted && !monitored, exam, visibleStart);
+  useEffect(() => (imageWriter ? () => examImages.forget(imageWriter) : undefined), [imageWriter]);
   const canJumpTo = (idx) => {
     if (!paged) return true;
     const target = pageOf(idx, flow);

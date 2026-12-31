@@ -161,6 +161,19 @@ test('Excel sample imports as five gradable types without treating the title as 
   await assert.rejects(xlsx.extractXlsxQuestions(new Uint8Array(10)), /bảng tính/);
 });
 
+test('Word sample imports as every question type, each with its key', async () => {
+  const data = readFileSync(new URL('../public/mau-de-thi.docx', import.meta.url));
+  const qs = questions.parseQuestionsFromHtml(await docx.extractDocxToHtml(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)));
+  assert.deepEqual(qs.map(q => q.type), ['single', 'multiple', 'multi_true_false', 'short_answer', 'short_answer', 'dropdown', 'essay']);
+  assert.equal(qs[0].correctAnswer, 2);
+  assert.equal(qs[0].explanation, 'Mỗi giờ có 60 phút.');
+  assert.deepEqual(qs[1].correctAnswer, [0, 2]);
+  assert.deepEqual(qs[2].correctAnswer, [true, false, true, false]);
+  assert.deepEqual(qs[3].acceptedAnswers, ['Hà Nội', 'Ha Noi']);
+  assert.doesNotMatch(JSON.stringify(qs), /Loại:|MẪU ĐỀ THI/);
+  safety.validateQuestions(qs);
+});
+
 test('Excel preserves sparse columns, multiline cells and visible sheet order', async () => {
   const zip = new JSZip();
   zip.file('xl/workbook.xml', '<workbook xmlns:r="urn:r"><sheets><sheet name="A" r:id="a"/><sheet name="B" state="hidden" r:id="b"/><sheet name="C" r:id="c"/></sheets></workbook>');

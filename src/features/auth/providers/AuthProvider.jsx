@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AuthContext } from '../context/AuthContext';
 import { auth } from "@/shared/config/firebase";
 import { onAuthStateChanged } from "firebase/auth";
+import { examImages } from "@/shared/utils/examImages";
 import { storageOperation, withTimeout } from '@/shared/utils/runtimeSafety';
 
 // Firestore is fetched only once someone is signed in: visitors on the landing and login
@@ -22,6 +23,7 @@ export const AuthProvider = ({ children }) => {
         let active = true;
         // Lắng nghe sự thay đổi trạng thái đăng nhập từ Firebase
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
+            examImages.forget(); // pictures belong to the account that read them
             const request = ++generation;
             setLoading(true);
             setError('');

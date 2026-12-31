@@ -120,7 +120,7 @@ test('abandoned uploads are cleared; old pages and a server without R2 still use
   assert.ok((await old.createDocument('b', { ...info, bytes })).chunkSize);
 });
 
-test('exam pictures go to R2, are read by a one-minute link or through the server, and count as used space', async () => {
+test('exam pictures go to R2, are read by a link or through the server, and count as used space', async () => {
   const { db, rows } = memoryDb({ 'users/t': { role: 'teacher' }, 'users/s': { role: 'student' } });
   const { files, store } = bucket();
   const media = mediaService(db, () => 1000, (uid, exam) => uid + '-' + exam, store);
@@ -133,7 +133,7 @@ test('exam pictures go to R2, are read by a one-minute link or through the serve
 
   rows.set('examMedia/' + imageId, { ...rows.get('examMedia/' + imageId), examId: 'e' });
   const link = new URL((await media.getExamImage('t', { imageId, link: true })).url);
-  assert.deepEqual([link.pathname, link.searchParams.get('X-Amz-Expires')], [`/b/images/${imageId}`, '60']);
+  assert.deepEqual([link.pathname, link.searchParams.get('X-Amz-Expires'), link.searchParams.get('response-cache-control')], [`/b/images/${imageId}`, '3600', 'private, max-age=1800']);
   assert.equal((await media.getExamImage('t', { imageId })).data, data.replace('jpg', 'jpeg'));
   await assert.rejects(media.getExamImage('s', { imageId, link: true }), { code: 'permission-denied' });
 
@@ -153,4 +153,24 @@ test('a picture never used in an exam is swept from R2 and its space comes back;
   await sweepMedia(db, () => 1000 + 2 * 86400000, store);
   assert.deepEqual([...files.keys()], [`/b/images/${used.split('/').pop()}`]);
   assert.equal(rows.get('documentStats/files').length, 3);
+});
+
+test('several pictures are linked at once; only an unmonitored exam lets the browser keep them', async () => {
+  const key = n => String(n).padStart(20, 'p'), url = n => 'https://dolphin.invalid/media/' + key(n);
+  const picture = more => ({ teacherId: 't', examId: 'e', bytes: 5, type: 'image/png', reviewOnly: false, ...more });
+  const attempt = { studentId: 's', examId: 'e', status: 'active', deadline: 9000, exam: { securityLevel: 'off' }, questions: [{ content: url(1) }, { content: url(2) }] };
+  const { db, rows } = memoryDb({ 'exams/e': { teacherId: 't', securityLevel: 'off', reviewSettings: { mode: 'never' } }, 'attemptStates/s-e': { activeId: 'a', count: 1 }, 'attempts/a': attempt,
+    ['examMedia/' + key(1)]: picture(), ['examMedia/' + key(2)]: picture(), ['examMedia/' + key(3)]: picture({ reviewOnly: true }),
+    ['examMedia/' + key(4)]: picture({ examId: 'other' }), ['examMedia/' + key(5)]: picture({ bytes: undefined, chunks: 1 }) });
+  const media = mediaService(db, () => 1000, (uid, exam) => uid + '-' + exam, bucket().store);
+  const ask = (uid, pageId) => media.getExamImages(uid, { imageIds: [1, 2, 3, 4, 5, 9].map(key), pageId });
+  const life = links => Object.fromEntries(Object.entries(links).map(([k, v]) => [+k.at(-1), new URL(v).searchParams.get('X-Amz-Expires')]));
+  assert.deepEqual(life((await ask('s')).links), { 1: '3600', 2: '3600' });
+  assert.deepEqual((await ask('x')).links, {});
+  assert.deepEqual(life((await ask('t')).links), { 1: '3600', 2: '3600', 3: '3600', 4: '3600' });
+  rows.set('attempts/a', { ...attempt, exam: { securityLevel: 'strict' }, deliveryIndex: 1, activePage: 'w', pageUntil: 5000 });
+  assert.deepEqual(life((await ask('s', 'w')).links), { 2: '60' });
+  assert.deepEqual((await ask('s', 'other')).links, {});
+  await assert.rejects(media.getExamImages('s', { imageIds: [] }), { code: 'invalid-argument' });
+  await assert.rejects(media.getExamImages('s', { imageIds: Array(41).fill(key(1)) }), { code: 'invalid-argument' });
 });

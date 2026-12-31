@@ -1745,7 +1745,7 @@ return (
                                         </div>
 
                                         <p className="text-xs text-gray-500">
-                                            Với Excel, mỗi dòng là một câu hỏi. <a className="font-bold text-blue-700 underline" href="/mau-de-thi.xlsx" download>Tải file Excel mẫu</a> · <a className="font-bold text-blue-700 underline" href="/mau-de-thi.tex" download>Tải file LaTeX mẫu</a>
+                                            Tải file mẫu để soạn đúng cấu trúc: <a className="font-bold text-blue-700 underline" href="/mau-de-thi.docx" download>Word</a> · <a className="font-bold text-blue-700 underline" href="/mau-de-thi.xlsx" download>Excel</a> · <a className="font-bold text-blue-700 underline" href="/mau-de-thi.tex" download>LaTeX</a>
                                         </p>
 
                                         <details className="studio">
