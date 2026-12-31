@@ -2,6 +2,7 @@ import useDocumentTitle from '@/shared/hooks/useDocumentTitle';
 import { securityLevel, allowsMobile, storedSecurity } from '../utils/examSecurity';
 import { withTimeout } from '@/shared/utils/runtimeSafety';
 import ExamSecurityOptions from '../components/ExamSecurityOptions';
+import ExamMenu from '../components/ExamMenu';
 import { useState, useEffect } from "react";
 import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
@@ -41,6 +42,12 @@ export default function ManageExams() {
     const [savingSecurity, setSavingSecurity] = useState(false);
     const [securityError, setSecurityError] = useState('');
 
+    const openSecurity = (exam) => {
+        setSecurityExam(exam);
+        setSecurityChoice(securityLevel(exam));
+        setSecurityAllowMobile(allowsMobile(exam));
+        setSecurityError('');
+    };
     const saveSecurity = async () => {
         if (!securityExam || savingSecurity) return;
         setSavingSecurity(true); setSecurityError('');
@@ -60,19 +67,6 @@ export default function ManageExams() {
     const [selectedExamForDuration, setSelectedExamForDuration] = useState(null);
     const [modalDuration, setModalDuration] = useState(45);
     const [isSavingDuration, setIsSavingDuration] = useState(false);
-
-    // State điều khiển dropdown tùy chọn đề thi
-    const [activeDropdownId, setActiveDropdownId] = useState(null);
-
-    useEffect(() => {
-        const handleClose = () => setActiveDropdownId(null);
-        document.addEventListener("click", handleClose);
-        return () => document.removeEventListener("click", handleClose);
-    }, []);
-
-    const toggleDropdown = (examId) => {
-        setActiveDropdownId(activeDropdownId === examId ? null : examId);
-    };
 
     const fetchExams = async () => {
         if (!currentUser) return;
@@ -324,73 +318,9 @@ export default function ManageExams() {
                                                         {exam.createdAt ? new Date(exam.createdAt.toDate()).toLocaleDateString('vi-VN') : 'Đang cập nhật'}
                                                     </td>
                                                     <td className="teacher-exam-actions p-4 text-right relative">
-                                                        <Link to={`/teacher/exam/${exam.id}/submissions`} className="teacher-results-link"> Bài nộp</Link>
-                                                        <div className="inline-block text-left">
-                                                            <button
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    toggleDropdown(exam.id);
-                                                                }}
-                                                                className="p-2 hover:bg-gray-150 rounded cursor-pointer text-gray-500 hover:text-gray-900 border border-gray-200 bg-white text-action"
-                                                                title="Cài đặt đề thi" aria-label={`Cài đặt ${exam.title}`} aria-expanded={activeDropdownId === exam.id}
-                                                            >
-                                                                Tùy chọn
-                                                            </button>
-
-                                                            {activeDropdownId === exam.id && (
-                                                                <div className="absolute right-4 mt-2 w-52 bg-white rounded border border-gray-150 py-2 overflow-hidden z-50 text-left">
-                                                                    <button
-                                                                        onClick={() => {
-                                                                            navigator.clipboard.writeText(`${window.location.origin}/student/exam/${exam.id}`);
-                                                                            alert("Sao chép link bài thi thành công!");
-                                                                        }}
-                                                                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-blue-50 hover:text-blue-700 text-left cursor-pointer"
-                                                                    >
-                                                                         Sao chép liên kết
-                                                                    </button>
-                                                                    <Link
-                                                                        to={`/teacher/exam/${exam.id}/submissions`}
-                                                                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-purple-50 hover:text-purple-700 text-left cursor-pointer"
-                                                                    >
-                                                                         Thống kê điểm
-                                                                    </Link>
-
-                                                                    <button
-                                                                        onClick={() => handleOpenAccessModal(exam)}
-                                                                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 text-left cursor-pointer"
-                                                                    >
-                                                                         Quyền truy cập
-                                                                    </button>
-
-                                                                    <button
-                                                                        onClick={() => handleOpenReviewModal(exam)}
-                                                                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 text-left cursor-pointer"
-                                                                    >
-                                                                         Chế độ xem lại bài thi
-                                                                    </button>
-
-                                                                    <button onClick={() => { setSecurityExam(exam); setSecurityChoice(securityLevel(exam)); setSecurityAllowMobile(allowsMobile(exam)); setSecurityError(''); }} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-blue-50 text-left">
-                                                                         Toàn màn hình & bảo mật
-                                                                    </button>
-
-                                                                    <button
-                                                                        onClick={() => handleOpenDurationModal(exam)}
-                                                                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 text-left cursor-pointer"
-                                                                    >
-                                                                         Điều chỉnh thời gian
-                                                                    </button>
-
-                                                                    <div className="border-t border-gray-100 my-1"></div>
-
-                                                                    <button
-                                                                        onClick={() => handleDeleteExam(exam.id)}
-                                                                        className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs font-semibold text-red-600 hover:bg-red-50 text-left cursor-pointer"
-                                                                    >
-                                                                         Xóa đề thi
-                                                                    </button>
-                                                                </div>
-                                                            )}
-                                                        </div>
+                                                        <Link to={`/teacher/exam/${exam.id}/submissions`} className="button-secondary">Bài nộp</Link>
+                                                        <ExamMenu exam={exam} onAccess={handleOpenAccessModal} onReview={handleOpenReviewModal} onSecurity={openSecurity}
+                                                            onDuration={handleOpenDurationModal} onDelete={handleDeleteExam} />
                                                     </td>
                                                 </tr>
                                             ))

@@ -31,21 +31,30 @@ export default function Documents() {
   const [error, setError] = useState('');
   const [picked, setPicked] = useState(null);
   const [opened, setOpened] = useState(null);
+  const [typed, setTyped] = useState('');
+  const [search, setSearch] = useState('');
   const input = useRef(null);
+  const latest = useRef(0);
 
   const load = useCallback(async before => {
+    const turn = ++latest.current; // an answer to an older search must not replace a newer one
     setLoading(true); setError('');
     try {
-      const next = await listDocuments(before ? { before } : {});
+      const next = await listDocuments({ ...(before && { before }), ...(search && { search }) });
+      if (turn !== latest.current) return;
       setList(current => ({ ...next, documents: before ? [...current.documents, ...next.documents] : next.documents }));
-    } catch (e) { setError(e.message); }
-    setLoading(false);
-  }, []);
+    } catch (e) { if (turn === latest.current) setError(e.message); }
+    if (turn === latest.current) setLoading(false);
+  }, [search]);
   useEffect(() => {
-    let live = true;
-    listDocuments({}).then(next => live && setList(next), e => live && setError(e.message)).finally(() => live && setLoading(false));
-    return () => { live = false; };
-  }, []);
+    const timer = setTimeout(load, 0);
+    return () => clearTimeout(timer);
+  }, [load]);
+  // Search once the typing pauses, not at every letter.
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(typed.trim()), 400);
+    return () => clearTimeout(timer);
+  }, [typed]);
 
   const remove = async () => {
     if (!window.confirm(`Xóa "${opened.title}"? Không lấy lại được.`)) return;
@@ -72,8 +81,10 @@ export default function Documents() {
         <input ref={input} type="file" accept={ACCEPT} hidden aria-label="Chọn file để đăng"
           onChange={e => { setPicked(e.target.files[0] || null); e.target.value = ''; }} />
       </div>
+      <input type="search" className="documents-search" value={typed} maxLength={100} onChange={e => setTyped(e.target.value)}
+        placeholder="Tìm theo tên tài liệu hoặc người đăng" aria-label="Tìm tài liệu" />
       {error && <p role="alert" className="doc-error">{error} <button type="button" className="button-secondary" onClick={() => load()}>Thử lại</button></p>}
-      {!loading && !error && !list.documents.length && <p className="doc-note">Chưa có tài liệu nào.</p>}
+      {!loading && !error && !list.documents.length && <p className="doc-note">{search ? `Không tìm thấy tài liệu nào cho "${search}".` : 'Chưa có tài liệu nào.'}</p>}
       <ul className="documents-grid">
         {list.documents.map(info => <Card key={info.id} document={info} onOpen={() => setOpened(info)} />)}
       </ul>

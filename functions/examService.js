@@ -5,6 +5,7 @@ import { rosterResolver } from './roster.js';
 import { identify, alignKeys, keyManager } from './keyManager.js';
 import { sheetQuestions } from './questionTypes.js';
 import { createHash } from 'node:crypto';
+import { FieldValue } from 'firebase-admin/firestore';
 import { id, fail, pick, examInfo, publicQuestions, passwordHash, validateQuestions, validateVariants, validateChecks, validatePaper, attemptQuestions, gradeExam, millis, reviewAllowed, authorizeStart, mergeViolations } from './policy.js';
 import { SESSION, CHECKS } from './monitorConfig.js';
 import { isCheck, deliveredCount, checkResults, finalization } from './checks.js';
@@ -181,11 +182,22 @@ export function createExamService(db, now = Date.now) {
     },
     async rateLimit(uid,media='') {
       const key = createHash('sha256').update(media ? media+':'+uid : uid).digest('hex');
+      const r = ref('apiLimits', key), limit = media ? 600 : 120;
+      const check = old => {
+        const sameWindow = old && now() - old.windowStart < 60000;
+        if (sameWindow && old.count >= limit) fail('resource-exhausted', 'Bạn thao tác quá nhanh. Vui lòng thử lại sau một phút.');
+        return sameWindow;
+      };
+      // Parts of one file come several at a time. Transactions on the one counter would make them wait
+      // for each other and retry, so here it is an atomic add: a few calls may slip past the limit.
+      if (media) {
+        if (check((await r.get()).data())) await r.update({ count: FieldValue.increment(1) });
+        else await r.set({ windowStart: now(), count: 1 });
+        return;
+      }
       await db.runTransaction(async tx => {
-        const r = ref('apiLimits', key), snapshot = await tx.get(r), old = snapshot.data();
-        const time = now(), sameWindow = old && time - old.windowStart < 60000;
-        if (sameWindow && old.count >= (media ? 600 : 120)) fail('resource-exhausted', 'Bạn thao tác quá nhanh. Vui lòng thử lại sau một phút.');
-        tx.set(r, { windowStart: sameWindow ? old.windowStart : time, count: sameWindow ? old.count + 1 : 1 });
+        const old = (await tx.get(r)).data(), sameWindow = check(old);
+        tx.set(r, { windowStart: sameWindow ? old.windowStart : now(), count: sameWindow ? old.count + 1 : 1 });
       });
     },
     async publishExam(uid, input) {

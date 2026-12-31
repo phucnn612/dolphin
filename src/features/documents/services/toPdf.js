@@ -124,6 +124,22 @@ async function pack(draw, quality, onPage) {
   return new Uint8Array(pdf.output('arraybuffer'));
 }
 
+/**
+ * Puts the page list of a large PDF in one place at its end. Most programs scatter it through the
+ * file, and then a reader has to fetch everything before it can show page one.
+ */
+async function gather(bytes) {
+  if (bytes.length < 1000000) return bytes; // travels in one or two parts anyway
+  try {
+    // A rewritten file would no longer match its digital signature.
+    if (new TextDecoder('latin1').decode(bytes).includes('/ByteRange')) return bytes;
+    const { PDFDocument, ParseSpeeds } = await import('pdf-lib');
+    const pdf = await PDFDocument.load(bytes, { updateMetadata: false, parseSpeed: ParseSpeeds.Fast });
+    const result = await pdf.save({ useObjectStreams: true, addDefaultPage: false, updateFieldAppearances: false });
+    return result.length <= MAX_BYTES ? result : bytes;
+  } catch { return bytes; } // locked or unusual files stay as they are: they open, only later
+}
+
 /** The PDF bytes for `file`. Throws an Error with a message fit to show the user. */
 export async function toPdf(file, onPage) {
   const extension = file.name.split('.').pop().toLowerCase();
@@ -131,7 +147,7 @@ export async function toPdf(file, onPage) {
   if (extension === 'pdf') {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Error('File này không phải PDF hợp lệ.');
-    return bytes;
+    return gather(bytes);
   }
   const draw = extension === 'docx' ? drawWord : ['txt', 'md'].includes(extension) ? drawText : PICTURES.includes(extension) ? drawPicture : null;
   if (!draw) throw new Error('Chưa chuyển được loại file này. Hãy lưu thành PDF rồi đăng.');
@@ -144,7 +160,7 @@ export async function toPdf(file, onPage) {
       console.error(error);
       throw new Error('Không đọc được file này. Hãy lưu thành PDF rồi đăng.', { cause: error });
     }
-    if (bytes.length <= MAX_BYTES) return bytes;
+    if (bytes.length <= MAX_BYTES) return gather(bytes);
   }
   throw new Error('Bản PDF vẫn lớn hơn 30 MB. Hãy chia nhỏ tài liệu.');
 }

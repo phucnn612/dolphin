@@ -5,6 +5,7 @@
 // as base64 and are stored as bytes: a quarter less space and database traffic.
 import { fail, id } from './policy.js';
 import { rosterResolver } from './roster.js';
+import { rankBySearch } from './searchRank.js';
 
 export const DOCUMENT_LIMITS = {
   length: Math.ceil(30 * 1024 * 1024 / 3) * 4, // a 30 MB PDF, in base64 characters
@@ -20,6 +21,10 @@ export const DOCUMENT_LIMITS = {
 };
 
 const PAGE = 24;
+// A search looks at the newest thousand documents, without their covers (60 KB each).
+const SEARCHED = 1000;
+const FOUND = 48;
+const SEARCH_FIELDS = ['title', 'authorId', 'authorName', 'publishedAt', 'pages', 'length', 'chunks', 'audience', 'allowDownload', 'viewers'];
 const whole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 // A private file is for its author and the chosen people only; an admin does not see it either.
 const canView = (uid, doc) => doc.authorId === uid || doc.audience !== 'chosen' || Boolean(doc.viewers?.some(v => v.uid === uid));
@@ -54,6 +59,26 @@ export function documentService(db, now = Date.now) {
     tx.delete(ref);
     tx.set(totals(), { length: Math.max(0, (stats.data()?.length || 0) - length) });
   });
+
+  /** What the shelf shows of one document. */
+  const card = (uid, admin, [documentId, doc]) => {
+    const { title, authorName, publishedAt, pages, length, chunks, thumb, audience = 'all', allowDownload = true, viewers = [] } = doc;
+    const mine = doc.authorId === uid;
+    return {
+      id: documentId, title, authorName, publishedAt, pages, chunks, size: Math.floor(length * 3 / 4), thumb,
+      audience, mine, canDelete: admin || mine, canDownload: mine || allowDownload,
+      // Who else was chosen is the author's business only.
+      ...(mine && { allowDownload, viewers: viewers.map(({ name, shortId, uid: viewer }) => ({ name, shortId, uid: viewer })) }),
+    };
+  };
+  const find = async (uid, search) => {
+    const { docs } = await documents().orderBy('publishedAt', 'desc').limit(SEARCHED).select(...SEARCH_FIELDS).get();
+    const allowed = docs.map(doc => [doc.id, doc.data()]).filter(([, doc]) => canView(uid, doc));
+    const found = rankBySearch(search, allowed, ([, doc]) => `${doc.title} ${doc.authorName}`).slice(0, FOUND);
+    if (!found.length) return [];
+    const covers = await db.getAll(...found.map(([documentId]) => documents().doc(documentId)), { fieldMask: ['thumb'] });
+    return found.map(([documentId, doc], i) => [documentId, { ...doc, thumb: covers[i].data()?.thumb }]);
+  };
 
   return {
     async createDocument(uid, { title, length, pages, thumb, ...settings } = {}) {
@@ -106,8 +131,10 @@ export function documentService(db, now = Date.now) {
       return {};
     },
 
-    async listDocuments(uid, { before } = {}) {
+    async listDocuments(uid, { before, search = '' } = {}) {
+      if (typeof search !== 'string' || search.length > 100) fail('invalid-argument', 'Từ khóa tìm kiếm quá dài.');
       const admin = (await db.collection('users').doc(uid).get()).data()?.role === 'admin';
+      if (search.trim()) return { more: false, next: null, documents: (await find(uid, search)).map(entry => card(uid, admin, entry)) };
       const visible = [];
       let cursor = Number.isFinite(before) ? before : null, more = false;
       // Other people's private files are skipped here, so several reads may make up one page.
@@ -130,16 +157,7 @@ export function documentService(db, now = Date.now) {
       return {
         more,
         next: cursor,
-        documents: visible.map(([documentId, doc]) => {
-          const { title, authorName, publishedAt, pages, length, thumb, audience = 'all', allowDownload = true, viewers = [] } = doc;
-          const mine = doc.authorId === uid;
-          return {
-            id: documentId, title, authorName, publishedAt, pages, size: Math.floor(length * 3 / 4), thumb,
-            audience, mine, canDelete: admin || mine, canDownload: mine || allowDownload,
-            // Who else was chosen is the author's business only.
-            ...(mine && { allowDownload, viewers: viewers.map(({ name, shortId, uid: viewer }) => ({ name, shortId, uid: viewer })) }),
-          };
-        }),
+        documents: visible.map(entry => card(uid, admin, entry)),
       };
     },
 

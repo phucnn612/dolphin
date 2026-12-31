@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { documentService, DOCUMENT_LIMITS } from '../documentService.js';
 import { memoryDb } from './memoryDb.js';
+import { rankBySearch } from '../searchRank.js';
 
 const thumb = 'data:image/jpeg;base64,AAAA';
 const pdf = 'JVBERi0x' + 'A'.repeat(DOCUMENT_LIMITS.chunk); // two parts
@@ -23,7 +24,7 @@ test('anyone signed in publishes; others read it back whole and cannot delete it
   const { api } = shelf();
   const documentId = await publish(api, 'a');
   const [doc] = (await api.listDocuments('b', {})).documents;
-  assert.deepEqual([doc.id, doc.title, doc.authorName, doc.pages, doc.canDelete], [documentId, 'Ôn tập', 'An', 3, false]);
+  assert.deepEqual([doc.id, doc.title, doc.authorName, doc.pages, doc.chunks, doc.canDelete], [documentId, 'Ôn tập', 'An', 3, 2, false]);
   const first = await api.getDocumentPart('b', { documentId, index: 0 });
   const second = await api.getDocumentPart('b', { documentId, index: 1 });
   assert.equal(first.chunks, 2);
@@ -89,6 +90,31 @@ test('pages stay full when other people\'s private files are in between', async 
   assert.deepEqual([first.documents.length, first.more], [20, false]);
   const own = await api.listDocuments('b', {});
   assert.deepEqual([own.documents.length, own.more], [20, false]);
+});
+
+test('search finds related documents on the whole shelf and keeps private files private', async () => {
+  const { api, rows, tick } = shelf();
+  const old = await publish(api, 'a', 'JVBERi0x');
+  rows.get(`documents/${old}`).title = 'Đề cương Giải tích';
+  for (let i = 0; i < 230; i++) { tick(1); rows.set(`documents/x${i}`, { ...rows.get(`documents/${old}`), title: 'Đề khác', authorName: 'Bình', publishedAt: 2000 + i }); }
+  rows.set('documents/hidden', { ...rows.get(`documents/${old}`), audience: 'chosen', viewers: [], publishedAt: 1500 });
+  const { documents: [found, ...rest], more } = await api.listDocuments('b', { search: 'de cuong giai tihc lop 12' });
+  assert.deepEqual([found.id, found.thumb, rest.length, more], [old, thumb, 0, false]);
+  assert.equal((await api.listDocuments('b', { search: 'binh' })).documents.length, 48);
+  assert.equal((await api.listDocuments('b', { search: 'xyz' })).documents.length, 0);
+  await assert.rejects(api.listDocuments('b', { search: 'a'.repeat(101) }), { code: 'invalid-argument' });
+});
+
+test('search forgives accents, slips, missing words and spaces; the closest comes first', () => {
+  const titles = ['Đề thi Toán lớp 2', 'Đề trắc nghiệm Giải tích 2', 'Bài giảng Giải phẫu', 'Đề Python web', 'Tâm lý học trí tuệ'];
+  const find = search => rankBySearch(search, titles, title => title);
+  assert.equal(find('giai tich 1')[0], titles[1]);
+  assert.ok(find('giai tich 1').includes(titles[2]), 'a partly related title follows');
+  assert.equal(find('giaitich')[0], titles[1]);
+  assert.equal(find('pyhton')[0], titles[3]);
+  assert.equal(find('tam ly')[0], titles[4]);
+  assert.equal(find('trac nghiem toan')[0], titles[1]);
+  assert.deepEqual(find('hóa hữu cơ'), []);
 });
 
 test('the next page starts where the last one stopped', async () => {

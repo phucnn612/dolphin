@@ -43,6 +43,7 @@ import { convertQuestionType, getQuestionIssues, TYPE_LABELS, TYPE_OPTIONS, hasO
 import ShortAnswerEditor from "../components/ShortAnswerEditor";
 import { reviewQuestionKinds, stemHasCode, stemToCode, stemToText } from "../utils/codeReview";
 import DropdownEditor from "../components/DropdownEditor";
+import ExamMenu from "../components/ExamMenu";
 import RichTextEditor from "@/shared/components/RichTextEditor";
 import { htmlToPlain, normalizeQuestionExplanation, normalizeExplanation } from "@/shared/utils/richText";
 import RichTextRenderer from "@/shared/components/RichTextRenderer";
@@ -434,19 +435,6 @@ export default function TeacherDashboard() {
         window.addEventListener('beforeunload', onBeforeUnload);
         return () => window.removeEventListener('beforeunload', onBeforeUnload);
     }, [questions.length,reviewSource,previewQuestions.length]);
-
-    // State điều khiển dropdown tùy chọn đề thi
-    const [activeDropdownId, setActiveDropdownId] = useState(null);
-
-    useEffect(() => {
-        const handleClose = () => setActiveDropdownId(null);
-        document.addEventListener("click", handleClose);
-        return () => document.removeEventListener("click", handleClose);
-    }, []);
-
-    const toggleDropdown = (examId) => {
-        setActiveDropdownId(activeDropdownId === examId ? null : examId);
-    };
 
     const handleDeleteExam = async (id) => {
         if (window.confirm("Bạn có chắc chắn muốn xóa đề thi này?")) {
@@ -2198,57 +2186,7 @@ return (
                                     <div className="flex justify-between items-start gap-3">
                                         <h4 className="font-bold text-gray-900 mb-1 group-hover:text-blue-600 line-clamp-2 flex-1 text-left">{exam.title}</h4>
 
-                                        <div className="relative shrink-0">
-                                            <button
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    toggleDropdown(exam.id);
-                                                }}
-                                                className="p-1.5 hover:bg-gray-100 rounded text-gray-400 hover:text-gray-700 cursor-pointer text-action"
-                                                title="Tùy chọn"
-                                            >
-                                                Tùy chọn
-                                            </button>
-
-                                            {activeDropdownId === exam.id && (
-                                                <div className="absolute right-0 mt-1 w-48 bg-white rounded border border-gray-100 py-1.5 overflow-hidden z-50 text-left">
-                                                    <button
-                                                        onClick={() => {
-                                                            navigator.clipboard.writeText(`${window.location.origin}/student/exam/${exam.id}`);
-                                                            alert("Sao chép link bài thi thành công!");
-                                                        }}
-                                                        className="w-full flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-blue-50 hover:text-blue-700 text-left cursor-pointer"
-                                                    >
-                                                         Sao chép liên kết
-                                                    </button>
-                                                    <Link
-                                                        to={`/teacher/exam/${exam.id}/submissions`}
-                                                        className="w-full flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-purple-50 hover:text-purple-700 text-left cursor-pointer"
-                                                    >
-                                                         Thống kê điểm
-                                                    </Link>
-                                                    <button
-                                                        onClick={() => handleOpenAccessModal(exam)}
-                                                        className="w-full flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-amber-50 hover:text-amber-700 text-left cursor-pointer"
-                                                    >
-                                                         Quyền truy cập
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleOpenDurationModal(exam)}
-                                                        className="w-full flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 text-left cursor-pointer"
-                                                    >
-                                                         Điều chỉnh thời gian
-                                                    </button>
-                                                    <div className="border-t border-gray-100 my-1"></div>
-                                                    <button
-                                                        onClick={() => handleDeleteExam(exam.id)}
-                                                        className="w-full flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 text-left cursor-pointer"
-                                                    >
-                                                         Xóa đề thi
-                                                    </button>
-                                                </div>
-                                            )}
-                                        </div>
+                                        <ExamMenu exam={exam} onAccess={handleOpenAccessModal} onDuration={handleOpenDurationModal} onDelete={handleDeleteExam} />
                                     </div>
 
                                     <div className="flex items-center gap-2 mb-3">
