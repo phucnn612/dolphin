@@ -4,8 +4,7 @@ import { ExamError } from './policy.js';
 export const METHODS = ['storeExamImage','getExamImage','publishExam', 'getExamInfo', 'startAttempt', 'saveAnswers', 'submitAttempt', 'finishExpiredAttempts', 'getReview', 'deleteExam', 'updateExamSettings', 'manageKeys', 'recalculateSubmission', 'reviewIntegrity',
   'createDocument', 'uploadDocumentPart', 'publishDocument', 'updateDocument', 'listDocuments', 'getDocumentPart', 'getDocumentLink', 'deleteDocument'];
 
-// Many small calls make up one file or picture: these have their own, larger rate limit, and do not
-// wait for each other.
+// Many small calls make up one file or picture: these have their own, larger rate limit.
 const CHUNKED = ['storeExamImage', 'getExamImage', 'uploadDocumentPart', 'getDocumentPart', 'getDocumentLink'];
 
 const STATUS = {
@@ -31,8 +30,8 @@ export function createExamHttpHandler({ service, verifyUser, verifyAppCheck, log
     try {
       const uid = await verifyUser(headers.authorization);
       await verifyAppCheck(headers['x-firebase-appcheck']);
-      await service.checkMaintenance();
-      await service.rateLimit(uid, CHUNKED.includes(name) ? name : '');
+      // Together, to save one trip to the database on every call.
+      await Promise.all([service.checkMaintenance(), service.rateLimit(uid, CHUNKED.includes(name) ? name : '')]);
       const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
       return { status: 200, body: await service[name](uid, input) };
     } catch (error) {

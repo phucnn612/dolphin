@@ -10,6 +10,8 @@ chỉ deploy Rules sẽ khiến luồng cũ không hoạt động. Không còn c
   tại `/api/exam/<method>` ([api/exam/[method].js](api/exam/[method].js)), dùng
   Firebase Admin SDK để đọc/ghi Firestore, xác minh ID token và App Check; không
   dùng Cloud Functions. Thay đổi dự án thật cần chủ dự án quyết định.
+- `regions: ["sin1"]` trong `vercel.json` đặt API ở Singapore, cạnh Firestore (`asia-southeast1`).
+  Mỗi lệnh API hỏi Firestore nhiều lượt nối tiếp, nên đặt xa nhau là chậm hẳn. Đừng bỏ dòng này.
 - Biến môi trường trên Vercel:
   - `FIREBASE_SERVICE_ACCOUNT`: toàn bộ JSON khóa service account (Firebase Console →
     Project settings → Service accounts). Chỉ đặt trên Vercel, không đưa vào Git hay

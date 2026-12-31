@@ -188,17 +188,10 @@ export function createExamService(db, now = Date.now) {
         if (sameWindow && old.count >= limit) fail('resource-exhausted', 'Bạn thao tác quá nhanh. Vui lòng thử lại sau một phút.');
         return sameWindow;
       };
-      // Parts of one file come several at a time. Transactions on the one counter would make them wait
-      // for each other and retry, so here it is an atomic add: a few calls may slip past the limit.
-      if (media) {
-        if (check((await r.get()).data())) await r.update({ count: FieldValue.increment(1) });
-        else await r.set({ windowStart: now(), count: 1 });
-        return;
-      }
-      await db.runTransaction(async tx => {
-        const old = (await tx.get(r)).data(), sameWindow = check(old);
-        tx.set(r, { windowStart: sameWindow ? old.windowStart : now(), count: sameWindow ? old.count + 1 : 1 });
-      });
+      // A page makes several calls at once. Transactions on the one counter would make them wait for
+      // each other and retry, so it is an atomic add: a few calls may slip past the limit.
+      if (check((await r.get()).data())) await r.update({ count: FieldValue.increment(1) });
+      else await r.set({ windowStart: now(), count: 1 });
     },
     async publishExam(uid, input) {
       validateQuestions(input.questions);

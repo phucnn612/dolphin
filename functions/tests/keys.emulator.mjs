@@ -6,6 +6,16 @@ import {createExamService} from '../examService.js';
 if (!/^127\.0\.0\.1:\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST||''))throw Error('Local emulator only');
 initializeApp({projectId:'demo-dolphin-keys'});
 const db=getFirestore(),api=createExamService(db);
+// The call counter: calls made together do not wait for each other, and the 121st in a minute is refused.
+{
+ await api.rateLimit('limited');
+ const start=Date.now();
+ await Promise.all(Array.from({length:20},()=>api.rateLimit('limited')));
+ console.log('20 calls at once:',Date.now()-start,'ms');
+ for(let i=0;i<99;i++) await api.rateLimit('limited');
+ await assert.rejects(api.rateLimit('limited'),{code:'resource-exhausted'});
+ await api.rateLimit('someone-else');
+}
 try{
     const teacher='owner';
     for(const id of [teacher,'s1','s2','s3'])await db.collection('users').doc(id).set({role:id===teacher?'teacher':'student'});
