@@ -6,11 +6,11 @@ export const EDGE_DELAY = GUARD.edgeDelayMs;
 export const RIGHT_HOLD_MS = GUARD.rightHoldMs;
 export const STILL_HOLD_MS = GUARD.stillHoldMs;
 const messages = {
-  rightHold: 'Bạn đã giữ chuột phải từ một giây. Hãy thả chuột để tiếp tục.',
-  longHold: 'Phát hiện nhấn giữ chuột lâu trên vùng đề thi.',
+  rightHold: 'Hãy thả chuột để tiếp tục làm bài.',
+  longHold: 'Hãy thả chuột để tiếp tục làm bài.',
   captureKey: 'Không sử dụng phím chụp màn hình khi thi.',
-  pointer: 'Con trỏ chuột đã rời vùng thi. Hãy đưa chuột trở lại.',
-  focus: 'Cửa sổ bài thi mất tiêu điểm. Hãy quay lại cửa sổ này.',
+  pointer: 'Hãy đưa chuột trở lại bài thi.',
+  focus: 'Hãy quay lại cửa sổ bài thi.',
   clipboard: 'Không được sao chép, cắt hoặc dán khi thi.',
   drag: 'Không được kéo hoặc thả dữ liệu khi thi.',
   shortcut: 'Phím tắt này bị chặn trong lúc thi.',

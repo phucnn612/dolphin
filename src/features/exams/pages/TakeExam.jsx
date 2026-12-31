@@ -657,13 +657,14 @@ export default function TakeExam() {
               </span>
             </div>
             {level !== 'off' && <div className="bg-amber-50 border border-amber-200 rounded p-3 space-y-2">
-              <p className="text-sm font-bold">{{ strict: 'Cấp 2 — Bảo mật cao nhất', mobile: 'Cấp 2 — Cho phép điện thoại' }[mode]}</p>
-              {monitored && <p className="text-xs">Chỉ mở bài ở một cửa sổ. Đề có dấu nhận diện. Nhấn chuột phải sẽ che đề, giữ từ 1 giây sẽ khóa bài. Nhấn giữ chuột lâu trên đề và phím chụp màn hình có thể được ghi nhận. Giáo viên có thể xem cảnh báo trong khi thi. {profile.focus && 'Rời vùng thi bằng chuột sẽ che đề ngay và khóa sau 0,35 giây. Mất tiêu điểm sẽ khóa ngay. '}Sao chép, dán, kéo thả và in bị chặn và ghi nhận. Khi mất kết nối lâu, đề sẽ tạm ẩn. Chọn Lưu và thoát để chuyển thiết bị. Nếu đóng đột ngột, có thể phải chờ 45 giây để vào lại.</p>}
-              {screenVerificationRequired && <p className="text-xs">Chỉ dùng một màn hình. Cần cấp quyền kiểm tra màn hình trước khi vào thi.</p>}
+              <p className="text-sm font-bold">Bảo mật cấp cao{mode === 'mobile' && ' · Cho phép điện thoại'}</p>
+              <ul className="text-xs list-disc pl-4 space-y-1">
+                <li>{profile.fullscreen ? 'Làm bài toàn màn hình, chỉ mở một cửa sổ' : 'Chỉ mở bài thi ở một cửa sổ'}{profile.screens && ' và chỉ dùng một màn hình'}.</li>
+                <li>Không rời trang thi, không sao chép, chụp hoặc in đề.</li>
+                <li>Thao tác bất thường sẽ được ghi nhận, bài tạm khóa và giáo viên nhận được thông báo. Đồng hồ vẫn chạy.</li>
+                <li>Muốn đổi thiết bị, hãy chọn Lưu và thoát trước.</li>
+              </ul>
               {monitored && <BrowserReadiness env={browserEnv} profile={profile}/>}
-              <p className="text-xs">{profile.screens
-                  ? 'Rời tab/cửa sổ, thoát toàn màn hình hoặc kết nối thêm màn hình phụ sẽ khóa bài và ghi nhận sự kiện. Đồng hồ vẫn tiếp tục chạy.'
-                  : `Rời khỏi trang bài thi (chuyển ứng dụng, chuyển tab, về màn hình chính, khóa màn hình)${profile.fullscreen ? ' hoặc thoát toàn màn hình' : ''} sẽ khóa bài và ghi nhận sự kiện kèm thời gian rời. Màn hình được giữ sáng trong lúc thi. Đồng hồ vẫn tiếp tục chạy.`}</p>
               {screenVerificationRequired && <>
               <button type="button" onClick={security.prepare} disabled={security.checking} className="px-3 py-2 rounded bg-white border border-amber-300 text-sm font-semibold">{security.checking ? 'Đang kiểm tra…' : 'Kiểm tra màn hình'}</button>
               {security.screenState === 'single' && <p className="text-xs text-emerald-700" role="status">Đã xác minh một màn hình.</p>}

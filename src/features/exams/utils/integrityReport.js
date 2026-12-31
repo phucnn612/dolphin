@@ -40,7 +40,7 @@ export const REASON_HELP = {
   focus: 'Cửa sổ thi mất tiêu điểm: có thể do thông báo hệ thống hoặc chuyển ứng dụng.',
 };
 
-/** "Giữ chuột phải từ 1 giây × 2" */
+/** "Giữ chuột phải × 2" */
 export function reasonLabel({ c, n }) {
   const label = VIOLATION_LABELS[c] || REASON_LABELS[c] || c;
   return n > 1 ? label + ' × ' + n : label;

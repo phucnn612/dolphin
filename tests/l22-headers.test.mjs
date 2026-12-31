@@ -22,6 +22,13 @@ test('the exam page cannot be framed, cached or given camera, microphone or scre
   assert.match(exam['Permissions-Policy'], /camera=\(\)/);
 });
 
+test('no page can be shown inside another site', () => {
+  for (const path of ['/', '/teacher', '/student', '/documents', '/friends', '/student/exam/abc']) {
+    assert.match(headersFor(path)['Content-Security-Policy'], /frame-ancestors 'none'/, path);
+    assert.equal(headersFor(path)['X-Frame-Options'], 'DENY', path);
+  }
+});
+
 test('features the app uses stay allowed: fullscreen, screen check, clipboard for exam codes', () => {
   const page = headersFor('/student');
   for (const feature of ['fullscreen=(self)', 'window-management=(self)', 'clipboard-read=(self)', 'clipboard-write=(self)']) assert.ok(page['Permissions-Policy'].includes(feature), feature);

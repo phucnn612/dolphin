@@ -9,7 +9,18 @@ const signature = html => /(?:<(?:img|pre|code)\b|\[IMG:)/i.test(html) ? String(
 const exposure = /(?:^|\s)(?:đáp\s*án(?:\s*đúng)?|dap an|answer(?: key)?|key|lời giải|hướng dẫn giải|giải thích|solution)\s*(?:[:.：]|$)/i;
 const table = /^(?:bảng\s+đáp án|đáp án(?:\s+và\s+.*)?$|(?:\d{1,3}\s*[-.:)]?\s*[A-H]\s*[,;| ]+\s*){2,})/i;
 
+// Checking a formula means laying it out, by far the slowest part of an audit. An audit runs at every
+// letter typed and only one text changed, so the results of the others are kept (bounded).
+const checked = new Map();
 function mathError(text) {
+    if (!text.includes('$')) return undefined;
+    if (!checked.has(text)) {
+        if (checked.size >= 3000) checked.delete(checked.keys().next().value);
+        checked.set(text, findMathError(text));
+    }
+    return checked.get(text);
+}
+function findMathError(text) {
     const tokens = text.replace(/\\\$/g,'').split(/(\$\$?)/);
     for (let i=1;i<tokens.length;i+=4) {
         if (tokens[i+2] !== tokens[i]) return 'Kiểm tra dấu $ mở và đóng';

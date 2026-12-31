@@ -1,6 +1,7 @@
 import { monitored, startIndex, nextIndex, answersToSave, examForStudent, pageCount, revealedChecks } from './strictDelivery.js';
 import { mediaService, attachMedia, sweepMedia } from './examMedia.js';
 import { documentService } from './documentService.js';
+import { sharedExams } from './sharedExams.js';
 import { rosterResolver } from './roster.js';
 import { identify, alignKeys, keyManager } from './keyManager.js';
 import { sheetQuestions } from './questionTypes.js';
@@ -15,7 +16,7 @@ import { sanitizeBehavior, sanitizeEnv, mergeBehavior, detectGap, appendTimeline
 // The page identity is not an authentication credential. Ownership is checked separately.
 const LEASE_MS = SESSION.leaseMs;
 // What a teacher's list of exams shows. The questions of every exam would be megabytes.
-const LISTED = ['title', 'duration', 'questionCount', 'createdAt', 'accessType', 'allowedUsers', 'reviewSettings', 'securityLevel', 'isAntiCheat', 'allowMobile'];
+const LISTED = ['title', 'duration', 'questionCount', 'createdAt', 'accessType', 'allowedUsers', 'reviewSettings', 'securityLevel', 'isAntiCheat', 'allowMobile', 'hasPassword', 'publicAt'];
 // Short, stable lookup label within one exam. Not an authorization token.
 const traceCode = attemptId => createHash('sha256').update('dolphin:mark:' + attemptId).digest('hex').slice(0, 12).toUpperCase();
 const NOTABLE = new Set(['v', 'gap', 'takeover']);
@@ -177,6 +178,7 @@ export function createExamService(db, now = Date.now) {
   return {
     ...mediaService(db,now,stateId),
     ...documentService(db,now),
+    ...sharedExams(db,now),
     manageKeys: keyManager(db,ref,now),
     async checkMaintenance() {
       const config = (await db.collection('securityConfig').doc('exams').get()).data();

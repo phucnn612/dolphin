@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { isShared } from '../utils/sharedExam';
 
 /** The "Tùy chọn" button of one exam and its list. An action without a handler is left out. */
-export default function ExamMenu({ exam, onAccess, onReview, onSecurity, onDuration, onDelete }) {
+export default function ExamMenu({ exam, onAccess, onReview, onSecurity, onDuration, onShare, onDelete }) {
   const root = useRef(null);
   const [open, setOpen] = useState(false);
 
@@ -23,6 +24,7 @@ export default function ExamMenu({ exam, onAccess, onReview, onSecurity, onDurat
     alert('Sao chép link bài thi thành công!');
   };
   const actions = [
+    [isShared(exam) ? 'Gỡ khỏi trang Đề thi' : 'Đăng lên trang Đề thi', onShare],
     ['Quyền truy cập', onAccess],
     ['Chế độ xem lại bài thi', onReview],
     ['Toàn màn hình & bảo mật', onSecurity],

@@ -16,6 +16,7 @@ export default function Navigation() {
           {currentUser && <>
             <NavLink to="/teacher">Giáo viên</NavLink>
             <NavLink to="/student">Học sinh</NavLink>
+            <NavLink to="/exams">Đề thi</NavLink>
             <NavLink to="/documents">Tài liệu</NavLink>
             <NavLink to="/friends">Bạn bè</NavLink>
           </>}

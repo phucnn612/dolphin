@@ -19,7 +19,7 @@ try {
   const page = await one.newPage();
   page.setDefaultTimeout(20000);
   await lobby(page, exams.calculus, 'student1');
-  await page.getByText(/Kiểm tra trình duyệt: \d+\/\d+ đạt/).waitFor();
+  await page.getByText(/Kiểm tra trình duyệt: đạt/).waitFor();
   await page.getByText(/điều khiển tự động/).first().waitFor({ state: 'attached' });
   const baseline = await page.evaluate(() => window.__guardListeners());
   await start(page);
@@ -85,12 +85,12 @@ try {
   // ── The teacher sees the event live, marks it reviewed and exports a safe CSV ──
   await teacher.getByText('Nguyễn Văn An').first().waitFor({ timeout: 30000 });
   await teacher.getByText(/Nhật ký giám sát/).click();
-  await teacher.getByRole('table', { name: 'Nhật ký theo thời gian' }).getByText('Giữ chuột phải từ 1 giây').first().waitFor();
+  await teacher.getByRole('table', { name: 'Nhật ký theo thời gian' }).getByText('Giữ chuột phải').first().waitFor();
   await teacher.getByRole('button', { name: /Đánh dấu đã xem xét/ }).first().click();
   await teacher.getByText('Đã xem xét').first().waitFor();
   const [download] = await Promise.all([teacher.waitForEvent('download'), teacher.getByRole('button', { name: 'Xuất nhật ký (CSV)' }).click()]);
   const csv = readFileSync(await download.path(), 'utf8');
-  assert.ok(csv.startsWith('\uFEFF') && csv.includes('Nguyễn Văn An') && csv.includes('Giữ chuột phải từ 1 giây'));
+  assert.ok(csv.startsWith('\uFEFF') && csv.includes('Nguyễn Văn An') && csv.includes('Giữ chuột phải'));
   assert.ok(csv.split('\r\n').slice(1).every(line => !/(^|,)"?[=+@]/.test(line)));
   console.log('PASS: live alert, review mark and CSV export for the responsible teacher');
 

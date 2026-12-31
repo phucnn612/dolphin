@@ -472,6 +472,16 @@ html { scrollbar-gutter: stable; }
 .review-filters { position: sticky; top: 72px; z-index: 30; }
 @media (max-width: 720px) { .review-filters { top: 112px; } }
 
+/* The "Đề thi" page: exams open to everyone. */
+.shared-exams { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; list-style: none; padding: 0; margin: 0 0 24px; }
+.shared-exams li { display: flex; flex-direction: column; gap: 4px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: white; font-size: 14px; }
+.shared-exams h2 { font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.shared-exams .action-row { margin-top: auto; padding-top: 10px; }
+.share-list { list-style: none; padding: 0; margin: 12px 0; max-height: 50dvh; overflow-y: auto; }
+.share-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.share-list span { min-width: 0; overflow-wrap: anywhere; }
+.share-list small { display: block; color: var(--muted); }
+
 /* Document shelf: each card shows page one, with the pages behind as stacked sheets. */
 .documents { padding-block: 32px 88px; }
 .documents-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 28px; }

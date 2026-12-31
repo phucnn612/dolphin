@@ -73,8 +73,8 @@ export default function useExamSecurity(level, started, report) {
     const violation = state(!profile.countEveryLeave);
     if (started && violation && !tracker.isOpen()) tracker.raise(violation);
     if (!violation && !outside.current && !document.hidden) tracker.returned();
-    if (holding.current) return 'Hãy thả chuột phải để tiếp tục.';
-    return violation?.message || (outside.current ? 'Đưa chuột trở lại vùng thi để tiếp tục.' : '');
+    if (holding.current) return 'Hãy thả chuột để tiếp tục làm bài.';
+    return violation?.message || (outside.current ? 'Hãy đưa chuột trở lại bài thi.' : '');
   }, [inspect, state, profile.countEveryLeave, started, tracker, reconcile]);
 
   const prepare = useCallback(async () => {

@@ -82,7 +82,7 @@ const MESSAGES = {
 
 /** Reason labels for the teacher's view of a submission. */
 export const VIOLATION_LABELS = {
-  rightHold: 'Giữ chuột phải từ 1 giây',
+  rightHold: 'Giữ chuột phải',
   longHold: 'Nhấn giữ chuột lâu trên đề',
   captureKey: 'Phím chụp màn hình',
   pointer: 'Chuột rời vùng thi',

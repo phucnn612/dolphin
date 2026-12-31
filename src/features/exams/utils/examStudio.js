@@ -1,4 +1,5 @@
 import { shuffleQuestionOptions } from '../../../../functions/questionTypes.js';
+import { perQuestion } from './perQuestion.js';
 
 export const levels = ['Nhận biết','Thông hiểu','Vận dụng'];
 const subjects = [
@@ -47,12 +48,12 @@ export function creditFor(rows,values){
     return out;
   });
 }
+const wordsOf=perQuestion(q=>{const text=tokens(q);return {text,words:new Set(text.split(' '))};});
 const tokens=q=>plain([q.content,...(q.options||[])].join(' ')).toLowerCase().normalize('NFC').replace(/\s+/g,' ').trim();
 export function duplicates(list,existing=[]){
   const known=[], matches=[];
   for(const [i,q] of [...existing,...list].entries()){
-    const text=tokens(q);
-    const words=new Set(text.split(' '));
+    const {text,words}=wordsOf(q);
     if(i>=existing.length && text) {
       const j=known.findIndex(k=>{
         if(k.text===text)return true;

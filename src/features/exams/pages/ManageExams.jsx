@@ -3,6 +3,8 @@ import { securityLevel, allowsMobile, storedSecurity } from '../utils/examSecuri
 import { withTimeout } from '@/shared/utils/runtimeSafety';
 import ExamSecurityOptions from '../components/ExamSecurityOptions';
 import ExamMenu from '../components/ExamMenu';
+import { toggleShared } from '../services/shareExam';
+import { isShared } from '../utils/sharedExam';
 import { useState, useEffect } from "react";
 import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
@@ -101,6 +103,11 @@ export default function ManageExams() {
         };
         fetchFriends();
     }, [currentUser]);
+
+    const handleShare = async (exam) => {
+        const settings = await toggleShared(exam);
+        if (settings) setExamsList(prev => prev.map(e => (e.id === exam.id ? { ...e, ...settings } : e)));
+    };
 
     const handleDeleteExam = async (id) => {
         if (window.confirm("Bạn có chắc chắn muốn gỡ đề thi này? Kết quả đã nộp vẫn được giữ lại.")) {
@@ -290,6 +297,7 @@ export default function ManageExams() {
                                                                     Bất kì ai
                                                                 </span>
                                                             )}
+                                                            {isShared(exam) && <span className="doc-badge">Trang Đề thi</span>}
                                                         </div>
                                                         <div className="flex gap-4 text-xs text-gray-500 font-medium">
                                                             <span className="flex items-center gap-1"> {exam.questionCount} câu</span>
@@ -316,7 +324,7 @@ export default function ManageExams() {
                                                     <td className="teacher-exam-actions p-4 text-right relative">
                                                         <Link to={`/teacher/exam/${exam.id}/submissions`} className="button-secondary">Bài nộp</Link>
                                                         <ExamMenu exam={exam} onAccess={handleOpenAccessModal} onReview={handleOpenReviewModal} onSecurity={openSecurity}
-                                                            onDuration={handleOpenDurationModal} onDelete={handleDeleteExam} />
+                                                            onDuration={handleOpenDurationModal} onShare={handleShare} onDelete={handleDeleteExam} />
                                                     </td>
                                                 </tr>
                                             ))

@@ -52,7 +52,7 @@ nên học sinh phải tải lại trước khi làm tiếp. Không cần di chu
   trái hoặc giữa 3 giây trên đề mà không di chuyển đáng kể cũng khóa bài.
   Trình duyệt chỉ báo một số tổ hợp phím. Hệ thống lưu loại sự kiện, không
   ghi lại nội dung bàn phím hoặc ảnh màn hình.
-- Cấp 2 dùng bộ chuyển từng câu có sẵn, kể cả đề cấu hình hiển thị toàn bộ
+- Bảo mật cấp cao (trong mã nguồn: Cấp 2, `strict`) dùng bộ chuyển từng câu có sẵn, kể cả đề cấu hình hiển thị toàn bộ
   hoặc theo nhóm. Đề không cho quay lại chỉ được chuyển tới câu liền sau.
   Máy chủ lưu câu trả lời và chuyển trang trong cùng giao dịch. Với đề nguyên
   bản, mỗi lần máy chủ cấp một ảnh trang và các câu bắt đầu trên trang đó.

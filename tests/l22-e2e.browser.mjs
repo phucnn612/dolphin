@@ -129,10 +129,7 @@ try {
     await t.getByRole('heading', { name: 'Bài nộp' }).waitFor();
     const p = await role('student1');
     await lobby(p, exams.practice22, 'student1');
-    await p.getByText(/Kiểm tra trình duyệt/).first().click();
-    for (const item of ['BroadcastChannel','Keyboard Lock','Document PiP','MutationObserver']) {
-      await p.getByText(item, { exact: false }).first().waitFor({ state: 'attached' });
-    }
+    await p.getByText(/Kiểm tra trình duyệt: đạt/).waitFor();
     await start(p);
     await p.locator('#answer-0').waitFor();
     const current = await activeAttempt('student1', exams.practice22);

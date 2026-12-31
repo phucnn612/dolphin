@@ -12,7 +12,6 @@ import { loadDraft,writeDraft } from '../services/draftStore';
 import BulkReview from '../components/BulkReview';
 import {pageReader,pauseControl,clearScan} from '../services/ocrProgress';
 import ImportProfiles from '../components/ImportProfiles';
-import RecognitionInfo from '../components/RecognitionInfo';
 import { applyVariant, remapSource } from '../utils/bulkEdit';
 import SheetStarter from '../components/SheetStarter';
 import PaperBuilder from '../components/PaperBuilder';
@@ -20,7 +19,6 @@ import AuditList from '../components/AuditList';
 import { auditQuestions } from '../utils/examAudit';
 import DocumentReview from '../components/DocumentReview';
 import { mapSource, wordSource } from '../parsers/documentLayout';
-import QuestionExplanation from '../components/QuestionExplanation';
 import { mapConcurrent, storageOperation } from '@/shared/utils/runtimeSafety';
 import { validateQuestions } from '../utils/examSafety';
 import { validateFlowSettings, MAX_PAGE_SIZE } from '../utils/examFlow';
@@ -38,16 +36,22 @@ import { parseQuestionsFromHtml } from "../parsers/questionParser";
 import { plainTextToHtml } from "../parsers/txtExtractor";
 import { importProblem, isImportProblem } from "../parsers/inputProfile";
 import { extractDocument } from "../services/importApi";
-import QuestionEditorCard, { MoveButtons } from "../components/QuestionEditorCard";
-import { convertQuestionType, getQuestionIssues, TYPE_LABELS, TYPE_OPTIONS, hasOptionList, EMPTY_SHORT_ANSWER, EMPTY_DROPDOWN, normalizeQuestion, describeShortAnswer, dropdownKey } from "../utils/questionEditing";
+import QuestionEditorCard from "../components/QuestionEditorCard";
+import { PreviewRow, QuestionRow } from "../components/QuestionRows";
+import { perQuestion } from "../utils/perQuestion";
+import { useStableActions } from "../hooks/useStableActions";
+import { convertQuestionType, getQuestionIssues, hasOptionList, EMPTY_SHORT_ANSWER, EMPTY_DROPDOWN, normalizeQuestion } from "../utils/questionEditing";
 import ShortAnswerEditor from "../components/ShortAnswerEditor";
-import { reviewQuestionKinds, stemHasCode, stemToCode, stemToText } from "../utils/codeReview";
+import { reviewQuestionKinds } from "../utils/codeReview";
 import DropdownEditor from "../components/DropdownEditor";
 import ExamMenu from "../components/ExamMenu";
+import { toggleShared } from "../services/shareExam";
 import RichTextEditor from "@/shared/components/RichTextEditor";
 import { htmlToPlain, normalizeQuestionExplanation, normalizeExplanation } from "@/shared/utils/richText";
-import RichTextRenderer from "@/shared/components/RichTextRenderer";
 import useDocumentTitle from "@/shared/hooks/useDocumentTitle";
+
+// Typing in one question must not check the other ninety-nine again.
+const issuesOf = perQuestion(getQuestionIssues), kindsOf = perQuestion(reviewQuestionKinds);
 
 // Configure PDF.js worker
 // pdf.js (~1 MB, its build for older browsers too) and JSZip are only downloaded when a teacher actually imports a file.
@@ -112,33 +116,6 @@ function ImportSyntaxHelp() {
     );
 }
 
-/** Each dropdown row with its right choice, for the teacher's preview and question list. */
-function DropdownKeyList({ question, mathDict }) {
-    const key = dropdownKey(question);
-    return (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-            {(question.options || []).map((row, i) => (
-                <span key={i} className="text-[11px] px-2 py-0.5 rounded border bg-gray-50 border-gray-200 text-gray-600 flex items-baseline gap-1">
-                    {row ? <RichTextRenderer content={row} mathDict={mathDict} /> : <i className="text-gray-300">Trống</i>}
-                    <span aria-hidden="true">→</span>
-                    <b className={key[i] ? 'text-emerald-700' : 'text-red-500'}>{key[i] || 'chưa chọn'}</b>
-                </span>
-            ))}
-        </div>
-    );
-}
-
-const isShortOptions = (options) => {
-    if (!options || options.length === 0) return false;
-    return options.every(opt => {
-        if (!opt) return true;
-        if (opt.includes('[IMG:') || opt.includes('<img')) return false;
-        const cleanText = opt.replace(/<[^>]+>/g, '').replace(/\$/g, '');
-        return cleanText.trim().length < 35;
-    });
-};
-
-// --- TOGGLE SWITCH COMPONENT ---
 /** 1-based number of the main question an understanding check at `index` follows (null for the first). */
 const mainQuestionNumber = (questions, index) => {
     let k = index - 1;
@@ -146,6 +123,7 @@ const mainQuestionNumber = (questions, index) => {
     return k >= 0 ? k + 1 : null;
 };
 
+// --- TOGGLE SWITCH COMPONENT ---
 const ToggleSwitch = ({ enabled, onChange, label, description }) => (
     <div className="flex items-center justify-between py-3">
         <div className="flex items-start gap-3">
@@ -335,10 +313,10 @@ export default function TeacherDashboard() {
         else setEditingQuestionIdx(i);
         requestAnimationFrame(() => document.getElementById(preview ? 'preview-editor' : 'question-editor')?.scrollIntoView({block:'nearest'}));
     };
-    const questionIssues = useMemo(() => questions.map(getQuestionIssues), [questions]);
-    const previewIssues = useMemo(() => previewQuestions.map(getQuestionIssues), [previewQuestions]);
+    const questionIssues = useMemo(() => questions.map(issuesOf), [questions]);
+    const previewIssues = useMemo(() => previewQuestions.map(issuesOf), [previewQuestions]);
     // Code / maths / "cần xem lại" per preview question: the importer never decides silently.
-    const previewKinds = useMemo(() => previewQuestions.map(reviewQuestionKinds), [previewQuestions]);
+    const previewKinds = useMemo(() => previewQuestions.map(kindsOf), [previewQuestions]);
     const previewSummary = useMemo(() => ({
         issues: previewIssues.filter((x) => x.length > 0).length,
         ambiguous: previewKinds.filter((k) => k.ambiguous.length > 0).length,
@@ -431,6 +409,11 @@ export default function TeacherDashboard() {
         window.addEventListener('beforeunload', onBeforeUnload);
         return () => window.removeEventListener('beforeunload', onBeforeUnload);
     }, [questions.length,reviewSource,previewQuestions.length]);
+
+    const handleShare = async (exam) => {
+        const settings = await toggleShared(exam);
+        if (settings) setExamsList(prev => prev.map(e => (e.id === exam.id ? { ...e, ...settings } : e)));
+    };
 
     const handleDeleteExam = async (id) => {
         if (window.confirm("Bạn có chắc chắn muốn xóa đề thi này?")) {
@@ -997,6 +980,20 @@ const handlePreviewTypeChange = (idx, newType) => {
     setPreviewQuestions(prev => prev.map((q, i) => (i === idx ? convertQuestionType(q, newType) : q)));
 };
 
+// The rows keep one object of actions, so that typing elsewhere does not draw them all again.
+const previewActions = useStableActions({
+    compare: idx => setReviewIndex(idx),
+    update: (idx, q) => updatePreview(idx, q),
+    changeType: (idx, type) => handlePreviewTypeChange(idx, type),
+    edit: idx => setEditingPreviewIdx(idx),
+    remove: idx => deletePreview(idx),
+});
+const questionActions = useStableActions({
+    move: (from, to) => moveQuestion(from, to),
+    edit: idx => setEditingQuestionIdx(idx),
+    addCheck: idx => addCheckAfter(idx),
+    remove: idx => deleteQuestion(idx),
+});
 const updatePreview = (idx, q) => setPreviewQuestions(prev => prev.map((x, i) => (i === idx ? q : x)));
 const deletePreview = (idx) => {
     setReviewSource(prev => prev && ({...prev, entries:prev.entries.filter((_,i) => i !== idx)}));
@@ -1909,9 +1906,6 @@ return (
                                         )}
                                         <div className="max-h-[32rem] overflow-y-auto space-y-3 pr-1 scrollbar-thin">
                                             {previewQuestions.map((q, idx) => {
-                                                const qType = q.type || 'single';
-                                                const typeInfo = TYPE_LABELS[qType] || TYPE_LABELS.single;
-                                                const isEssay = qType === 'essay';
                                                 if (editingPreviewIdx === idx) {
                                                     return (
                                                         <div key={idx} id="preview-editor">
@@ -1925,105 +1919,8 @@ return (
                                                         </div>
                                                     );
                                                 }
-                                                return (
-                                                    <div key={idx} className="offscreen-skip p-4 bg-gray-50 border border-gray-100 rounded">
-                                                        <RecognitionInfo q={q} index={idx} entry={reviewSource?.entries[idx]} issues={previewIssues[idx]}/>
-                                                        {/* Header row: number + type badge + type selector */}
-                                                        <div className="flex flex-col xl:flex-row items-start justify-between gap-2 mb-2">
-                                                            <div className="text-sm font-bold text-gray-800 flex flex-wrap items-baseline gap-1 flex-1 min-w-0 max-w-full">
-                                                                <span className="shrink-0">Câu {idx + 1}:</span>
-                                                                {previewIssues[idx]?.length > 0 && <span className="issue-badge shrink-0" title={previewIssues[idx].join('\n')}>Cần kiểm tra</span>}
-                                                                <div className="min-w-0 font-semibold"><RichTextRenderer content={q.content} mathDict={mathDictionary} /></div>
-                                                            </div>
-                                                            {/* Type selector */}
-                                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                                {reviewSource && !isAiExtracting && <button type="button" onClick={() => setReviewIndex(idx)} title="Xem trong đề gốc" aria-label={'Đối chiếu câu ' + (idx + 1)} className="p-1.5 text-blue-700 hover:bg-blue-100 rounded text-action">Đối chiếu</button>}
-                                                                {previewKinds[idx]?.code && <span className="text-[9px] font-black px-2 py-0.5 rounded border bg-slate-100 text-slate-700 border-slate-300">Code</span>}
-                                                                {previewKinds[idx]?.math && <span className="text-[9px] font-black px-2 py-0.5 rounded border bg-indigo-50 text-indigo-700 border-indigo-200">Toán</span>}
-                                                                {previewKinds[idx]?.ambiguous.length > 0 && (
-                                                                    <span className="text-[9px] font-black px-2 py-0.5 rounded border bg-amber-50 text-amber-800 border-amber-300" title={`Có thể là code hoặc toán:\n${previewKinds[idx].ambiguous.join('\n')}`}>Cần xem lại</span>
-                                                                )}
-                                                                {qType !== 'dropdown' && (
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => updatePreview(idx, { ...q, content: stemHasCode(q.content) ? stemToText(q.content) : stemToCode(q.content) })}
-                                                                        className="text-[10px] font-bold px-2 py-1 rounded bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 flex items-center gap-1"
-                                                                        title={stemHasCode(q.content) ? 'Khối code trong câu hỏi là văn bản/công thức toán' : 'Các dòng sau câu hỏi là code'}
-                                                                    >
-                                                                        {stemHasCode(q.content) ? 'Thành văn bản' : 'Thành code'}
-                                                                    </button>
-                                                                )}
-                                                                <span className={`text-[9px] font-black px-2 py-0.5 rounded border ${typeInfo.color}`}>
-                                                                    {typeInfo.label}
-                                                                </span>
-                                                                <select
-                                                                    value={qType}
-                                                                    onChange={(e) => handlePreviewTypeChange(idx, e.target.value)}
-                                                                    className="text-[10px] border border-gray-200 rounded px-1.5 py-1 bg-white text-gray-600 outline-none focus:ring-1 focus:ring-blue-400 cursor-pointer"
-                                                                    title="Đổi loại câu hỏi"
-                                                                >
-                                                                    {TYPE_OPTIONS.map(opt => (
-                                                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                                                    ))}
-                                                                </select>
-                                                                <button type="button" onClick={() => setEditingPreviewIdx(idx)} className="text-[10px] font-bold px-2 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100">Sửa</button>
-                                                                <button type="button" onClick={() => deletePreview(idx)} className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa câu này">Xóa</button>
-                                                            </div>
-                                                        </div>
-                                                        {/* Essay: show placeholder */}
-                                                        {qType === 'short_answer' ? (
-                                                            <div className="text-xs px-3 py-2 bg-emerald-50 border border-emerald-300 text-emerald-800 font-bold rounded">
-                                                                Đáp án: {describeShortAnswer(q)}
-                                                            </div>
-                                                        ) : qType === 'dropdown' ? (
-                                                            <DropdownKeyList question={q} mathDict={mathDictionary} />
-                                                        ) : isEssay ? (
-                                                            <div className="text-xs italic text-gray-400 px-2 py-3 bg-white border border-dashed border-gray-200 rounded">
-                                                                (Câu hỏi tự luận — học sinh sẽ điền câu trả lời khi làm bài)
-                                                            </div>
-                                                        ) : (
-                                                            <div className={`grid gap-2 ${isShortOptions(q.options) ? "grid-cols-1 md:grid-cols-2" : "grid-cols-1"}`}>
-                                                                {q.options.map((opt, oi) => {
-                                                                    let labelSuffix = '';
-                                                                    let itemBg = 'bg-white border-gray-100 text-gray-600';
-
-                                                                    if (qType === 'multi_true_false') {
-                                                                        const corAns = q.correctAnswer?.[oi];
-                                                                        labelSuffix = corAns == null ? 'Chưa chọn' : corAns ? 'Đúng' : 'Sai';
-                                                                        itemBg = corAns == null ? itemBg : corAns
-                                                                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-bold'
-                                                                            : 'bg-rose-50 border-rose-300 text-rose-800 font-bold';
-                                                                    } else {
-                                                                        const isCorrect = qType === 'multiple'
-                                                                            ? Array.isArray(q.correctAnswer) && q.correctAnswer.map(Number).includes(oi)
-                                                                            : oi === q.correctAnswer;
-                                                                        if (isCorrect) {
-                                                                            itemBg = 'bg-emerald-50 border-emerald-300 text-emerald-800 font-bold';
-                                                                        }
-                                                                    }
-                                                                    return (
-                                                                        <div key={oi} className={`text-xs px-3 py-2 rounded border font-medium ${itemBg} flex items-center justify-between gap-2`}>
-                                                                            <div className="flex items-center gap-1">
-                                                                                <span className="option-letter mr-1">{String.fromCharCode(65 + oi)}.</span>
-                                                                                {opt ? <RichTextRenderer content={opt} mathDict={mathDictionary} /> : <span className="italic text-gray-300">Trống</span>}
-                                                                            </div>
-                                                                            {labelSuffix && (
-                                                                                <span className={`text-[10px] font-black px-2 py-0.5 rounded shrink-0 border ${
-                                                                                    labelSuffix === 'Chưa chọn' ? 'bg-amber-50 text-amber-800' : labelSuffix === 'Đúng'
-                                                                                        ? 'bg-emerald-100 border-emerald-200 text-emerald-700'
-                                                                                        : 'bg-rose-100 border-rose-200 text-rose-700'
-                                                                                }`}>
-                                                                                    {labelSuffix}
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                    );
-                                                                })}
-                                                            </div>
-                                                        )}
-                                                        <QuestionExplanation content={q.explanation} mathDict={mathDictionary} compact />
-                                                    </div>
-                                                );
+                                                return <PreviewRow key={idx} q={q} idx={idx} entry={reviewSource?.entries[idx]} issues={previewIssues[idx]} kinds={previewKinds[idx]}
+                                                    canCompare={!!reviewSource && !isAiExtracting} mathDict={mathDictionary} actions={previewActions} />;
                                             })}
                                         </div>
                                         <button onClick={handleConfirmPreview} className="w-full py-4 bg-emerald-600 text-white rounded font-black hover:bg-emerald-700 flex items-center justify-center gap-2">
@@ -2097,62 +1994,8 @@ return (
                                                             mainNumber={originalPaper ? null : mainQuestionNumber(questions, idx)}/>
                                                     </div>;
                                                 }
-                                                const qType = q.type || 'single';
-                                                const typeInfo = TYPE_LABELS[qType] || TYPE_LABELS.single;
-                                                return (
-                                                    <div key={idx} draggable={!originalPaper}
-                                                        onDragStart={e=>e.dataTransfer.setData('application/x-dolphin-question',String(idx))}
-                                                        onDragOver={e=>e.preventDefault()}
-                                                        onDrop={e=>{e.preventDefault();const n=e.dataTransfer.getData('application/x-dolphin-question');
-                                                            if(/^\d+$/.test(n)&&questions[+n]&&+n!==idx)moveQuestion(+n,idx);}}
-                                                        className="offscreen-skip p-3 bg-white border border-gray-200 rounded flex items-start gap-3">
-                                                        <MoveButtons index={idx} total={questions.length} onMove={moveQuestion} />
-                                                        <div className="flex-1 min-w-0">
-                                                            <div className="flex items-center gap-2 mb-1">
-                                                                <span className="text-xs font-black text-gray-500 shrink-0">Câu {idx + 1}</span>
-                                                                <span className={`text-[9px] font-black px-2 py-0.5 rounded border ${typeInfo.color}`}>{typeInfo.label}</span>
-                                                                {q.params && <span className="text-[9px] font-black px-2 py-0.5 rounded border bg-sky-50 text-sky-800 border-sky-200">Tham số</span>}
-                                                                {q.check && <span className="text-[9px] font-black px-2 py-0.5 rounded border bg-teal-50 text-teal-800 border-teal-200">Xác minh câu {mainQuestionNumber(questions, idx)}{q.checkApproved ? '' : ' · chưa duyệt'}</span>}
-                                                                <RecognitionInfo q={q} index={idx}/>
-                                                                {questionIssues[idx]?.length > 0 && (
-                                                                    <span className="issue-badge" title={questionIssues[idx].join('\n')}>{questionIssues[idx][0]}</span>
-                                                                )}
-                                                            </div>
-                                                            <div className="text-sm font-semibold text-gray-800 max-h-28 overflow-hidden">
-                                                                <RichTextRenderer content={q.content} mathDict={mathDictionary} />
-                                                            </div>
-                                                            {qType === 'short_answer' && (
-                                                                <div className="mt-2 text-[11px] px-2 py-0.5 rounded border bg-emerald-50 border-emerald-300 text-emerald-800 font-bold inline-block">
-                                                                    Đáp án: {describeShortAnswer(q)}
-                                                                </div>
-                                                            )}
-                                                            {qType === 'dropdown' && <DropdownKeyList question={q} mathDict={mathDictionary} />}
-                                                            {hasOptionList(qType) && (
-                                                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                                                    {(q.options || []).map((opt, oi) => {
-                                                                        const ok = qType === 'multi_true_false'
-                                                                            ? q.correctAnswer?.[oi] === true
-                                                                            : qType === 'multiple'
-                                                                                ? Array.isArray(q.correctAnswer) && q.correctAnswer.includes(oi)
-                                                                                : q.correctAnswer === oi;
-                                                                        return (
-                                                                            <span key={oi} className={`text-[11px] px-2 py-0.5 rounded border flex items-baseline gap-1 ${ok ? 'bg-emerald-50 border-emerald-300 text-emerald-800 font-bold' : 'bg-gray-50 border-gray-200 text-gray-600'}`}>
-                                                                                <span className="option-letter">{String.fromCharCode(65 + oi)}.</span>
-                                                                                {opt ? <RichTextRenderer content={opt} mathDict={mathDictionary} /> : <i className="text-gray-300">Trống</i>}
-                                                                            </span>
-                                                                        );
-                                                                    })}
-                                                                </div>
-                                                            )}
-                                                            <QuestionExplanation content={q.explanation} mathDict={mathDictionary} compact />
-                                                        </div>
-                                                        <div className="flex items-center gap-1 shrink-0">
-                                                            <button type="button" onClick={() => setEditingQuestionIdx(idx)} className="text-[10px] font-bold px-2 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100">Sửa</button>
-                                                            {verifyUnderstanding && !originalPaper && !q.check && <button type="button" onClick={() => addCheckAfter(idx)} className="text-[10px] font-bold px-2 py-1 rounded bg-teal-50 text-teal-800 border border-teal-200" title="Thêm câu xác minh hiểu bài ngay sau câu này">+ Xác minh</button>}
-                                                            <button type="button" onClick={() => deleteQuestion(idx)} className="p-1 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded text-action" title="Xóa câu hỏi">Xóa</button>
-                                                        </div>
-                                                    </div>
-                                                );
+                                                return <QuestionRow key={idx} q={q} idx={idx} total={questions.length} issues={questionIssues[idx]} mainNumber={q.check ? mainQuestionNumber(questions, idx) : null}
+                                                    canVerify={verifyUnderstanding && !originalPaper} locked={!!originalPaper} mathDict={mathDictionary} actions={questionActions} />;
                                             })}
                                         </div>
                                     </div>
@@ -2182,7 +2025,7 @@ return (
                                     <div className="flex justify-between items-start gap-3">
                                         <h4 className="font-bold text-gray-900 mb-1 group-hover:text-blue-600 line-clamp-2 flex-1 text-left">{exam.title}</h4>
 
-                                        <ExamMenu exam={exam} onAccess={handleOpenAccessModal} onDuration={handleOpenDurationModal} onDelete={handleDeleteExam} />
+                                        <ExamMenu exam={exam} onAccess={handleOpenAccessModal} onDuration={handleOpenDurationModal} onShare={handleShare} onDelete={handleDeleteExam} />
                                     </div>
 
                                     <div className="flex items-center gap-2 mb-3">

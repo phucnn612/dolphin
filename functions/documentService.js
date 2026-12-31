@@ -1,8 +1,8 @@
 // The "Tài liệu" shelf: any signed-in user may publish a PDF. Its author decides who may see it
 // (everyone signed in, or only chosen people) and whether those readers may download it.
 // The browser converts files to PDF and sends it straight to Cloudflare R2 (see r2.js); Firestore
-// keeps only the title, cover and privacy. Without R2, and for files from before it, the PDF is in
-// Firestore as binary parts of under 1 MiB, which travel through Vercel as base64.
+// keeps only the title and privacy (and the cover of files from before covers moved to R2). Without
+// R2, and for files from before it, the PDF is in Firestore as binary parts of under 1 MiB, which travel through Vercel as base64.
 import { fail, id } from './policy.js';
 import { rosterResolver } from './roster.js';
 import { rankBySearch } from './searchRank.js';
@@ -26,7 +26,7 @@ const PAGE = 24;
 // A search looks at the newest thousand documents, without their covers (60 KB each).
 const SEARCHED = 1000;
 const FOUND = 48;
-const SEARCH_FIELDS = ['title', 'authorId', 'authorName', 'publishedAt', 'pages', 'length', 'chunks', 'bytes', 'audience', 'allowDownload', 'viewers'];
+const SEARCH_FIELDS = ['title', 'authorId', 'authorName', 'publishedAt', 'pages', 'length', 'chunks', 'bytes', 'audience', 'allowDownload', 'viewers', 'coverBytes'];
 const whole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 // A private file is for its author and the chosen people only; an admin does not see it either.
 const canView = (uid, doc) => doc.authorId === uid || doc.audience !== 'chosen' || Boolean(doc.viewers?.some(v => v.uid === uid));
@@ -61,17 +61,18 @@ export function documentService(db, now = Date.now, files = r2Store()) {
     await db.runTransaction(async tx => {
       const [snapshot, stats] = await Promise.all([tx.get(ref), tx.get(totals(bytes))]);
       if (!snapshot.exists) return;
-      const { chunks, length } = snapshot.data();
+      const { chunks, length, coverBytes = 0 } = snapshot.data();
       for (let i = 0; i < chunks; i++) tx.delete(ref.collection('parts').doc(String(i)));
       tx.delete(ref);
-      tx.set(totals(bytes), { length: Math.max(0, (stats.data()?.length || 0) - (bytes || length)) });
+      tx.set(totals(bytes), { length: Math.max(0, (stats.data()?.length || 0) - (bytes || length) - coverBytes) });
     });
   };
 
   /** What the shelf shows of one document. */
   const card = (uid, admin, [documentId, doc]) => {
-    const { title, authorName, publishedAt, pages, length, chunks, bytes, thumb, audience = 'all', allowDownload = true, viewers = [] } = doc;
+    const { title, authorName, publishedAt, pages, length, chunks, bytes, coverBytes, audience = 'all', allowDownload = true, viewers = [] } = doc;
     const mine = doc.authorId === uid;
+    const thumb = coverBytes ? files?.coverLink(documentId) : doc.thumb;
     return {
       id: documentId, title, authorName, publishedAt, pages, chunks, size: bytes || Math.floor(length * 3 / 4), inFiles: Boolean(bytes), thumb,
       audience, mine, canDelete: admin || mine, canDownload: mine || allowDownload,
@@ -83,9 +84,12 @@ export function documentService(db, now = Date.now, files = r2Store()) {
     const { docs } = await documents().orderBy('publishedAt', 'desc').limit(SEARCHED).select(...SEARCH_FIELDS).get();
     const allowed = docs.map(doc => [doc.id, doc.data()]).filter(([, doc]) => canView(uid, doc));
     const found = rankBySearch(search, allowed, ([, doc]) => `${doc.title} ${doc.authorName}`).slice(0, FOUND);
-    if (!found.length) return [];
-    const covers = await db.getAll(...found.map(([documentId]) => documents().doc(documentId)), { fieldMask: ['thumb'] });
-    return found.map(([documentId, doc], i) => [documentId, { ...doc, thumb: covers[i].data()?.thumb }]);
+    const inside = found.filter(([, doc]) => !doc.coverBytes); // covers that are still in Firestore
+    if (inside.length) {
+      const covers = await db.getAll(...inside.map(([documentId]) => documents().doc(documentId)), { fieldMask: ['thumb'] });
+      inside.forEach(([, doc], i) => { doc.thumb = covers[i].data()?.thumb; });
+    }
+    return found;
   };
 
   return {
@@ -109,17 +113,22 @@ export function documentService(db, now = Date.now, files = r2Store()) {
 
       const profile = (await db.collection('users').doc(uid).get()).data();
       const ref = documents().doc(), chunks = inFiles ? 0 : Math.ceil(length / DOCUMENT_LIMITS.chunk);
-      const size = inFiles ? bytes : length, limit = inFiles ? DOCUMENT_LIMITS.filesTotal : DOCUMENT_LIMITS.total;
+      const cover = inFiles ? Buffer.from(thumb.slice(thumb.indexOf(',') + 1), 'base64') : null;
+      const size = inFiles ? bytes + cover.length : length, limit = inFiles ? DOCUMENT_LIMITS.filesTotal : DOCUMENT_LIMITS.total;
       await db.runTransaction(async tx => {
         const used = (await tx.get(totals(inFiles))).data()?.length || 0;
         if (used + size > limit) fail('resource-exhausted', 'Kho tài liệu đã đầy. Cần xóa bớt tài liệu cũ.');
         tx.set(totals(inFiles), { length: used + size });
         tx.set(ref, {
           title: name, authorId: uid, authorName: String(profile?.displayName || 'Người dùng').slice(0, 100),
-          pages, length, chunks, ...(inFiles && { bytes }), thumb, ...access, status: 'uploading', expiresAt: now() + 3600000,
+          pages, length, chunks, ...(inFiles ? { bytes, coverBytes: cover.length } : { thumb }), ...access, status: 'uploading', expiresAt: now() + 3600000,
         });
       });
-      if (inFiles) return { documentId: ref.id, uploadUrl: files.uploadLink(ref.id, bytes) };
+      if (inFiles) {
+        // If this fails, the record is cleared with the other unfinished uploads after an hour.
+        await files.putCover(ref.id, cover);
+        return { documentId: ref.id, uploadUrl: files.uploadLink(ref.id, bytes) };
+      }
       return { documentId: ref.id, chunkSize: DOCUMENT_LIMITS.chunk };
     },
 

@@ -57,13 +57,36 @@ test('a file goes to R2, is read by link, and leaves nothing behind when deleted
   upload(files, uploadUrl);
   await assert.rejects(api.getDocumentLink('a', { documentId }), { code: 'not-found' }, 'not published yet');
   await api.publishDocument('a', { documentId });
-  assert.deepEqual([...files.keys()], [`/b/documents/${documentId}`]);
+  assert.deepEqual([...files.keys()].sort(), [`/b/covers/${documentId}`, `/b/documents/${documentId}`]);
+  assert.equal(rows.get('documents/' + documentId).thumb, undefined, 'no cover in Firestore');
   const [doc] = (await api.listDocuments('b', {})).documents;
   assert.deepEqual([doc.size, doc.inFiles, doc.chunks], [12, true, 0]);
   assert.equal(new URL((await api.getDocumentLink('b', { documentId })).url).pathname, `/b/documents/${documentId}`);
-  assert.deepEqual([rows.get('documentStats/files').length, rows.has('documentStats/all')], [12, false]);
+  assert.equal(new URL(doc.thumb).pathname, `/b/covers/${documentId}`);
+  assert.equal(new URL((await api.listDocuments('b', { search: 'ôn' })).documents[0].thumb).pathname, `/b/covers/${documentId}`);
+  assert.deepEqual([rows.get('documentStats/files').length, rows.has('documentStats/all')], [15, false], 'the file and its cover');
   await api.deleteDocument('a', { documentId });
   assert.deepEqual([files.size, rows.get('documentStats/files').length], [0, 0]);
+});
+
+test('a cover keeps one link for half an hour, which then runs out', () => {
+  const at = minutes => r2Store(env, null, () => minutes * 60000).coverLink('x');
+  assert.equal(at(0), at(29));
+  assert.notEqual(at(29), at(30));
+  assert.equal(new URL(at(0)).searchParams.get('X-Amz-Expires'), '3600');
+});
+
+test('covers still in Firestore are shown beside those in R2', async () => {
+  const { api, rows, files } = shelf();
+  rows.set('documents/old', { title: 'Ôn tập cũ', authorId: 'a', authorName: 'An', publishedAt: 1, pages: 1, length: 16, chunks: 0, bytes: 12, thumb: info.thumb, status: 'ready' });
+  const { documentId, uploadUrl } = await api.createDocument('a', info);
+  upload(files, uploadUrl);
+  await api.publishDocument('a', { documentId });
+  for (const input of [{}, { search: 'ôn tập' }]) {
+    const covers = Object.fromEntries((await api.listDocuments('b', input)).documents.map(doc => [doc.id, doc.thumb]));
+    assert.equal(covers.old, info.thumb);
+    assert.match(covers[documentId], /covers/);
+  }
 });
 
 test('a wrong size, something other than a PDF, or a full store is refused', async () => {

@@ -4,7 +4,7 @@ import ExamSecurityHelp from './ExamSecurityHelp';
 
 const LEVELS = [
     { value: 'off', label: 'Không yêu cầu toàn màn hình' },
-    { value: 'strict', label: 'Cấp 2 — Bảo mật cao nhất' },
+    { value: 'strict', label: 'Bảo mật cấp cao' },
 ];
 
 export default function ExamSecurityOptions({ value, onChange, allowMobile = false, onAllowMobileChange, disabled = false, existingExam = false }) {
@@ -25,7 +25,7 @@ export default function ExamSecurityOptions({ value, onChange, allowMobile = fal
                                 <span id={`${id}-mobile`}>Cho phép điện thoại và máy tính bảng</span>
                                 <small id={`${id}-mobile-desc`}>
                                     {allowMobile
-                                        ? 'Đang bật: kiểm tra màn hình phụ trên thiết bị hỗ trợ. Điện thoại không hỗ trợ sẽ dùng giám sát rời trang. Rời trang bài thi (kể cả khi có cuộc gọi đến) sẽ khóa bài và ghi nhận sự kiện kèm thời gian rời.'
+                                        ? 'Đang bật: học sinh dùng điện thoại vẫn vào thi được. Rời trang thi, kể cả khi có cuộc gọi đến, sẽ tạm khóa bài.'
                                         : 'Đang tắt: học sinh chỉ vào thi được bằng Chrome hoặc Edge trên máy tính.'}
                                 </small>
                             </div>

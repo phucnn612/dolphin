@@ -40,7 +40,7 @@ export default function ExamSecurityHelp({ htmlFor, label, level, existingExam =
             </div>
             {open && <div id={helpId} role="tooltip" className="exam-security-help-content">
                 <strong>{label}</strong>
-                {level === 'strict' && <p>Yêu cầu toàn màn hình và chặn màn hình phụ trước khi vào thi. Mỗi lượt chỉ mở ở một cửa sổ. Cấp 2 hiển thị từng câu hoặc từng trang ảnh gốc có dấu nhận diện. Nhấn chuột phải sẽ che đề, giữ từ 1 giây sẽ khóa bài. Xem cảnh báo trực tiếp tại Bài nộp. Trên máy tính, chuột rời vùng thi sẽ che đề ngay và khóa sau 0,35 giây. Sao chép, dán, kéo thả và in bị chặn. Hệ thống khóa bài và ghi nhận khi rời tab/cửa sổ, thoát toàn màn hình hoặc kết nối thêm màn hình phụ. Chỉ vào thi được bằng Chrome hoặc Edge trên máy tính. Bật "Cho phép điện thoại" bên dưới để học sinh dùng điện thoại vẫn vào thi được.</p>}
+                {level === 'strict' && <p>Học sinh làm bài toàn màn hình, trên một màn hình và một cửa sổ. Đề hiện từng câu và có dấu nhận diện. Sao chép, dán và in bị chặn. Rời trang thi sẽ tạm khóa bài và báo cho giáo viên tại Bài nộp. Cần Chrome hoặc Edge trên máy tính, trừ khi bật "Cho phép điện thoại".</p>}
                 {existingExam && <p>Thay đổi áp dụng khi học sinh tải lại hoặc mở bài thi.</p>}
             </div>}
         </div>
