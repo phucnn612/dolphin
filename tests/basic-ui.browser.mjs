@@ -146,16 +146,12 @@ try {
 
     await button('Soạn câu hỏi').click();
     await inspect('manual'+width);
-    await page.locator('.teacher-links').getByText('Đề thi của tôi').click();
+    await page.locator('.teacher-tabs').getByText('Đề thi của tôi').click();
     await page.locator('.teacher-exam-table').waitFor();
     await inspect('manage'+width);
-    await page.locator('.teacher-links').getByText('Học sinh').click();
+    await page.locator('.site-nav').getByText('Học sinh').click();
     await button('Vào thi').waitFor();
     await inspect('student'+width);
-    await button('Mở trợ lý Dolphin AI').click();
-    await button('Thu nhỏ').waitFor();
-    await inspect('chat'+width);
-    await button('Đóng').click();
     await link('Bạn bè').click();
     await button('Gửi lời mời kết bạn').waitFor();
     await inspect('friends'+width);

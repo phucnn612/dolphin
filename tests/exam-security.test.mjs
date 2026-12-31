@@ -11,10 +11,10 @@ const ANDROID = { screenApi: false, fullscreenApi: true, touch: true };
 const FIREFOX_DESKTOP = { screenApi: false, fullscreenApi: true, touch: false };
 const CHROME_DESKTOP = { screenApi: true, fullscreenApi: true, touch: false };
 
-test('legacy exams retain strict/off behavior and explicit normal has no monitoring', () => {
+test('legacy exams retain strict/off behavior; the removed Cấp 1 reads as off', () => {
   assert.equal(securityLevel({ isAntiCheat: true }), 'strict');
   assert.equal(securityLevel({ isAntiCheat: false }), 'off');
-  assert.equal(securityLevel({ securityLevel: 'normal', isAntiCheat: true }), 'normal');
+  assert.equal(securityLevel({ securityLevel: 'normal', isAntiCheat: true }), 'off');
   assert.equal(securityLevel({ securityLevel: 'unexpected' }), 'strict');
 });
 test('only strict requires screen verification; normal/off do not request screen access', () => {
@@ -66,7 +66,7 @@ test('legacy exams saved as mobile are read as Cấp 2 with the switch on', () =
 test('the switch is only ever stored under Cấp 2', () => {
   assert.deepEqual(storedSecurity('strict', true), { securityLevel: 'strict', isAntiCheat: true, allowMobile: true });
   assert.deepEqual(storedSecurity('strict', false), { securityLevel: 'strict', isAntiCheat: true, allowMobile: false });
-  assert.deepEqual(storedSecurity('normal', true), { securityLevel: 'normal', isAntiCheat: false, allowMobile: false });
+  assert.deepEqual(storedSecurity('normal', true), { securityLevel: 'off', isAntiCheat: false, allowMobile: false });
   assert.deepEqual(storedSecurity('off', true), { securityLevel: 'off', isAntiCheat: false, allowMobile: false });
 });
 

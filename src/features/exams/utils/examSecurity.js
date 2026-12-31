@@ -1,10 +1,12 @@
 // Stored levels. Cấp 2 has one switch, allowMobile: when on, phones and tablets may enter and
 // the checks follow each device (see effectiveMode). Exams saved as securityLevel 'mobile'
 // before this switch existed are read as Cấp 2 with allowMobile on.
-export const SECURITY_LEVELS = ['off', 'normal', 'strict'];
+export const SECURITY_LEVELS = ['off', 'strict'];
 
 export function securityLevel(exam) {
   if (exam?.securityLevel === 'mobile') return 'strict';
+  // 'normal' was Cấp 1 (full screen at the start, nothing monitored), since removed.
+  if (exam?.securityLevel === 'normal') return 'off';
   if (SECURITY_LEVELS.includes(exam?.securityLevel)) return exam.securityLevel;
   if (exam?.securityLevel != null) return 'strict';
   return exam?.isAntiCheat ? 'strict' : 'off';
@@ -15,7 +17,8 @@ export function allowsMobile(exam) {
 }
 
 /** Fields written to the exam document. allowMobile only means something under Cấp 2. */
-export function storedSecurity(level, allowMobileChoice) {
+export function storedSecurity(choice, allowMobileChoice) {
+  const level = securityLevel({ securityLevel: choice });
   const monitored = isMonitoredLevel(level);
   return {
     securityLevel: level,
@@ -67,7 +70,7 @@ export function monitoringProfile(level, caps) {
     // Phones lose focus to keyboards and system sheets, so only a hidden page counts there.
     return { monitored: true, screens: false, fullscreen: caps.fullscreenApi, focus: !caps.touch, countEveryLeave: true };
   }
-  return { monitored: false, screens: false, fullscreen: level === 'normal', focus: false, countEveryLeave: false };
+  return { monitored: false, screens: false, fullscreen: false, focus: false, countEveryLeave: false };
 }
 
 const MESSAGES = {

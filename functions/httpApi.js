@@ -1,7 +1,11 @@
 import { ExamError } from './policy.js';
 
 // Everything a student or teacher may call. Anything else is 404 before touching data.
-export const METHODS = ['storeExamImage','getExamImage','publishExam', 'getExamInfo', 'startAttempt', 'saveAnswers', 'submitAttempt', 'finishExpiredAttempts', 'getReview', 'deleteExam', 'updateExamSettings', 'manageKeys', 'recalculateSubmission', 'reviewIntegrity'];
+export const METHODS = ['storeExamImage','getExamImage','publishExam', 'getExamInfo', 'startAttempt', 'saveAnswers', 'submitAttempt', 'finishExpiredAttempts', 'getReview', 'deleteExam', 'updateExamSettings', 'manageKeys', 'recalculateSubmission', 'reviewIntegrity',
+  'createDocument', 'uploadDocumentPart', 'publishDocument', 'listDocuments', 'getDocumentPart', 'deleteDocument'];
+
+// Many small calls make up one file or picture: these have their own, larger rate limit.
+const CHUNKED = ['storeExamImage', 'getExamImage', 'uploadDocumentPart', 'getDocumentPart'];
 
 const STATUS = {
   'session-conflict': 409, 'invalid-argument': 400, 'failed-precondition': 400, unauthenticated: 401, 'permission-denied': 403,
@@ -27,7 +31,7 @@ export function createExamHttpHandler({ service, verifyUser, verifyAppCheck, log
       const uid = await verifyUser(headers.authorization);
       await verifyAppCheck(headers['x-firebase-appcheck']);
       await service.checkMaintenance();
-      await service.rateLimit(uid, name==='storeExamImage' || name==='getExamImage' ? name : '');
+      await service.rateLimit(uid, CHUNKED.includes(name) ? name : '');
       const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
       return { status: 200, body: await service[name](uid, input) };
     } catch (error) {

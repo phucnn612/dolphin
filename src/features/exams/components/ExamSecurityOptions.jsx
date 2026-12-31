@@ -4,7 +4,6 @@ import ExamSecurityHelp from './ExamSecurityHelp';
 
 const LEVELS = [
     { value: 'off', label: 'Không yêu cầu toàn màn hình' },
-    { value: 'normal', label: 'Cấp 1 — Toàn màn hình bình thường' },
     { value: 'strict', label: 'Cấp 2 — Bảo mật cao nhất' },
 ];
 

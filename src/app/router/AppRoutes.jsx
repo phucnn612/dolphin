@@ -14,6 +14,7 @@ const loaders = {
   takeExam: () => import('@/features/exams/pages/TakeExam'),
   review: () => import('@/features/exams/pages/ReviewExam'),
   recalc: () => import('@/features/exams/pages/RecalculateScores'),
+  documents: () => import('@/features/documents/pages/Documents'),
 };
 const Friends = lazy(loaders.friends);
 const TeacherDashboard = lazy(loaders.teacher);
@@ -23,6 +24,7 @@ const ExamSubmissions = lazy(loaders.submissions);
 const TakeExam = lazy(loaders.takeExam);
 const ReviewExam = lazy(loaders.review);
 const RecalculateScores = lazy(loaders.recalc);
+const Documents = lazy(loaders.documents);
 
 // Warm the most-visited pages while the browser is idle, so navigating to them is instant.
 // Skipped on metered / slow connections (Save-Data, 2g), and for signed-out visitors,
@@ -62,6 +64,7 @@ export default function AppRoutes() {
         <Route path="/student/exam/:examId" element={<ProtectedRoute><TakeExam /></ProtectedRoute>} />
         <Route path="/student/review/:submissionId" element={<ProtectedRoute><ReviewExam /></ProtectedRoute>} />
         <Route path="/friends" element={<ProtectedRoute><Friends /></ProtectedRoute>} />
+        <Route path="/documents" element={<ProtectedRoute><Documents /></ProtectedRoute>} />
       </Routes>
     </Suspense>
   );

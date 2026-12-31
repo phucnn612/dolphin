@@ -2,11 +2,10 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import Navigation from './Navigation';
 import DolphinAssistant from '@/features/assistant/components/DolphinAssistant';
-import { AssistantContext } from '@/features/assistant/AssistantContext';
+import { AssistantContext, ASSISTANT_ENABLED } from '@/features/assistant/AssistantContext';
 
 export default function AppLayout({ children }) {
   const { pathname } = useLocation();
-  const hasSidebar = pathname.startsWith('/teacher') && pathname !== '/teacher/recalculate';
   const isTakeExamPage = pathname.startsWith('/student/exam/');
   const [assistantOpen, setAssistantOpen] = useState(false);
 
@@ -15,13 +14,13 @@ export default function AppLayout({ children }) {
   }, [pathname]);
 
   return (
-    <AssistantContext.Provider value={setAssistantOpen}>
+    <AssistantContext.Provider value={ASSISTANT_ENABLED ? setAssistantOpen : null}>
       <div className="app-shell min-h-screen flex flex-col" data-exam-active={isTakeExamPage}>
-        {!hasSidebar && !isTakeExamPage && <Navigation />}
+        {!isTakeExamPage && <Navigation />}
         <main id="main-content" className="app-page-content flex-1" tabIndex={-1}>
           {children}
         </main>
-        {!isTakeExamPage && <DolphinAssistant isOpen={assistantOpen} onClose={() => setAssistantOpen(false)} />}
+        {ASSISTANT_ENABLED && !isTakeExamPage && <DolphinAssistant isOpen={assistantOpen} onClose={() => setAssistantOpen(false)} />}
       </div>
     </AssistantContext.Provider>
   );

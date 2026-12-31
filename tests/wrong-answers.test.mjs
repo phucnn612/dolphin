@@ -7,11 +7,11 @@ import JSZip from 'jszip';
 import { scoreAnswers } from '../functions/questionTypes.js';
 
 const { DOMParser } = createRequire(import.meta.url)('@xmldom/xmldom');
-let server, wrongAnswerItems, wrongAnswersDocx, reviewGroups;
+let server, wrongAnswersFileName, wrongAnswerItems, wrongAnswersDocx, reviewGroups;
 before(async () => {
   globalThis.DOMParser = DOMParser;
   server = await createServer({ server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent', optimizeDeps: { noDiscovery: true, include: [] } });
-  ({ wrongAnswerItems } = await server.ssrLoadModule('/src/features/exams/utils/wrongAnswers.js'));
+  ({ wrongAnswerItems, wrongAnswersFileName } = await server.ssrLoadModule('/src/features/exams/utils/wrongAnswers.js'));
   ({ wrongAnswersDocx } = await server.ssrLoadModule('/src/features/exams/services/wrongAnswersDocx.js'));
   ({ reviewGroups } = await server.ssrLoadModule('/src/features/exams/utils/reviewResults.js'));
 });
@@ -56,6 +56,22 @@ test('integrals keep their body and blackboard letters in Word', async () => {
   const zip = await JSZip.loadAsync(await wrongAnswersDocx({ title: 'T', student: 'S', score: 0 }, items));
   const xml = await zip.file('word/document.xml').async('string');
   assert.ok(!xml.includes('<m:e></m:e></m:nary>') && xml.includes('ℝ'));
+});
+
+test('a matching question lists every answer, and each row names its pick by letter', async () => {
+  const matching = [{ type: 'dropdown', content: 'Ghép', options: ['Việt Nam', 'Nhật'], choices: ['Tokyo', 'Hà Nội', 'Seoul'], correctAnswer: [1, 0] }];
+  const items = wrongAnswerItems(reviewGroups(matching, { 0: [1, 2] }).incorrect, { 0: [1, 2] });
+  assert.deepEqual(items[0].choices.map(c => c.label + ' ' + c.text), ['A. Tokyo', 'B. Hà Nội', 'C. Seoul']);
+  assert.deepEqual(items[0].lines.map(l => [l.picked, l.key]), [['B. Hà Nội', 'B. Hà Nội'], ['C. Seoul', 'A. Tokyo']]);
+  const zip = await JSZip.loadAsync(await wrongAnswersDocx({ title: 'T', student: 'S', score: 5 }, items));
+  const xml = await zip.file('word/document.xml').async('string');
+  assert.ok(['Các đáp án:', 'Tokyo', 'Seoul'].every(t => xml.includes(t)));
+});
+
+test('the file name says what, which exam, whose and when, without forbidden characters', () => {
+  assert.equal(wrongAnswersFileName({ examTitle: 'Toán 12: giữa/kỳ?', studentName: 'Nguyễn Minh Anh' }, new Date(2026, 0, 5)),
+    'Câu sai - Toán 12 giữa kỳ - Nguyễn Minh Anh - 05-01-2026');
+  assert.equal(wrongAnswersFileName({ examTitle: 'Đề', studentName: '' }, new Date(2026, 11, 31)), 'Câu sai - Đề - 31-12-2026');
 });
 
 test('partial credit is rounded to 2 decimals; a fully correct paper still scores 10', () => {

@@ -112,6 +112,12 @@ export async function wrongAnswersDocx({ title, student, score, note }, items) {
     const ownLine = /^\s*(?:<pre|<code class="rt-block"|\[IMG:)/.test(item.content) ? BREAK : '';
     out.push(paragraph(textRun('Câu ' + item.number + ' (' + item.status + '). ', { b: true }) + ownLine + await rich(item.content),
       { before: 200, after: 100, rule: true, keepNext: true }));
+    if (item.choices) {
+      out.push(paragraph(textRun('Các đáp án:', { i: true }), { indent: 397, keepNext: true }));
+      for (const choice of item.choices) {
+        out.push(paragraph(textRun(choice.label + ' ') + await rich(choice.text), { indent: 794, keepNext: true }));
+      }
+    }
     for (const line of item.lines) {
       out.push(paragraph(textRun(line.label + ' ') + await rich(line.text), { indent: 397, keepNext: true }));
       if (line.key !== undefined) {

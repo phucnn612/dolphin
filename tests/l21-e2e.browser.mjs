@@ -207,20 +207,6 @@ try {
   console.log('PASS: cleared explanation keeps main locked, review counts only graded questions');
   console.log('PASS: understanding checks are labelled, add time, lock the main answer and are reported apart from the score');
 
-  // ── Cấp 1 regression: fullscreen at start only, nothing monitored ──
-  const level1 = await one.newPage();
-  await lobby(level1, exams.level1, 'student1', false);
-  assert.equal(await level1.getByText(/Kiểm tra trình duyệt/).count(), 0);
-  await start(level1);
-  await level1.locator('#q-1').waitFor();
-  await level1.evaluate(() => document.exitFullscreen());
-  await level1.evaluate(() => window.dispatchEvent(new Event('blur')));
-  await level1.waitForTimeout(500);
-  assert.equal(await level1.getByRole('alertdialog').count(), 0);
-  const level1Attempt = await activeAttempt('student1', exams.level1);
-  assert.equal(level1Attempt.timeline, undefined); assert.equal(level1Attempt.activePage, undefined);
-  console.log('PASS: Cấp 1 and security off keep their earlier behaviour');
-
   assert.deepEqual(errors, []);
   console.log('L2.1 end-to-end: all checks passed');
 } finally {

@@ -1,8 +1,17 @@
-import { dropdownKey, describeShortAnswer, formatShortAnswer } from './questionEditing.js';
+import { describeShortAnswer, formatShortAnswer } from './questionEditing.js';
 
 const letter = i => String.fromCharCode(65 + i);
 const UNPICKED = 'Chưa chọn';
 const truth = v => (v === true ? 'Đúng' : v === false ? 'Sai' : UNPICKED);
+
+/** "Câu sai - Tên đề - Họ tên - 31-12-2026": the name of the Word file and of the printed PDF. */
+export function wrongAnswersFileName({ examTitle, studentName }, date = new Date()) {
+  const two = n => String(n).padStart(2, '0');
+  // Characters no file system accepts become spaces; very long titles are cut.
+  const clean = value => String(value ?? '').replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+  return ['Câu sai', clean(examTitle), clean(studentName), `${two(date.getDate())}-${two(date.getMonth() + 1)}-${date.getFullYear()}`]
+    .filter(Boolean).join(' - ');
+}
 
 /**
  * What the export shows for each question without full credit: the question, its choices,
@@ -23,10 +32,12 @@ export function wrongAnswerItems(questions, answers = {}, mathDict = {}) {
       item.picked = formatShortAnswer(answer, q.units) || UNPICKED;
       item.key = describeShortAnswer(q);
     } else if (type === 'dropdown') {
-      const key = dropdownKey(q);
+      // Matching: the whole answer bank is listed, and each row names its pick by letter.
+      const choice = k => (Number.isInteger(k) && q.choices[k] !== undefined ? `${letter(k)}. ${text(q.choices[k])}` : null);
+      item.choices = q.choices.map((c, k) => ({ label: `${letter(k)}.`, text: text(c) }));
       item.lines = q.options.map((row, i) => ({
         label: `${i + 1}.`, text: text(row),
-        picked: Number.isInteger(answer?.[i]) ? text(q.choices[answer[i]]) : UNPICKED, key: text(key[i]),
+        picked: choice(answer?.[i]) ?? UNPICKED, key: choice(Number(q.correctAnswer[i])) ?? '—',
       }));
     } else if (type === 'multi_true_false') {
       item.lines = q.options.map((option, i) => ({

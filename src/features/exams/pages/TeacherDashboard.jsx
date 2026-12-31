@@ -22,12 +22,10 @@ import DocumentReview from '../components/DocumentReview';
 import { mapSource, wordSource } from '../parsers/documentLayout';
 import QuestionExplanation from '../components/QuestionExplanation';
 import { mapConcurrent, storageOperation } from '@/shared/utils/runtimeSafety';
-import AccountMenu from '@/shared/components/AccountMenu';
 import { validateQuestions } from '../utils/examSafety';
 import { validateFlowSettings, MAX_PAGE_SIZE } from '../utils/examFlow';
-import TeacherSidebar from '../components/TeacherSidebar';
 import ExamSecurityOptions from '../components/ExamSecurityOptions';
-import { storedSecurity } from '../utils/examSecurity';
+import { storedSecurity, securityLevel } from '../utils/examSecurity';
 import { useState, useEffect, useRef, useMemo } from "react";
 
 import { db } from "@/shared/config/firestore";
@@ -410,7 +408,7 @@ export default function TeacherDashboard() {
     const restoreDraft=()=>{
         if(!draftOffer) return;
         const setters={
-        examTitle:setExamTitle, duration:setDuration, questions:setQuestions, examSecurityLevel:setExamSecurityLevel, examAllowMobile:setExamAllowMobile, reviewSource:setReviewSource,
+        examTitle:setExamTitle, duration:setDuration, questions:setQuestions, examSecurityLevel: level => setExamSecurityLevel(securityLevel({ securityLevel: level })), examAllowMobile:setExamAllowMobile, reviewSource:setReviewSource,
         reviewWork:setReviewWork, paperSource:setPaperSource, paperWork:setPaperWork, originalPaper:setOriginalPaper, buildingPaper:setBuildingPaper, previewQuestions:setPreviewQuestions,
         questionTab:setQuestionTab, fileName:setFileName, fileWarning:setFileWarning, importText:setImportText, aiFile:setAiFile, codes:setCodes,
         shuffleQuestions:setShuffleQuestions, shuffleOptions:setShuffleOptions, displayMode:setDisplayMode, pageSize:setPageSize, allowBack:setAllowBack, startDate:setStartDate,
@@ -1166,20 +1164,22 @@ const handleSaveExam = async () => {
 };
 
 return (
-    <div className="teacher-layout min-h-screen flex w-full">
-        {/* Sidebar - Dolphin Style */}
-        <TeacherSidebar />
-
+    <div className="teacher-layout">
         {/* Main Area */}
-        <div className="flex-1 flex flex-col min-w-0">
-            <header className="border-b border-gray-200 bg-white sticky top-0 z-40 px-8 py-4 flex justify-between items-center">
-                <nav aria-label="Vị trí" className="workspace-crumbs">
-                    <Link to="/" className="back-home">Trang chủ</Link>
-                    <span aria-hidden="true">/</span>
-                    <span aria-current="page">Tạo đề thi</span>
-                </nav>
-
-                <div className="flex items-center gap-4">
+        <div>
+            <section
+                className="workspace-main teacher-workspace teacher-create p-8 w-full max-w-7xl mx-auto"
+                onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && questionTab === 'manual') {
+                        e.preventDefault();
+                        handleAddQuestion();
+                    }
+                }}
+            >
+                <div className="teacher-page-heading">
+                    <div>
+                    <h2>Tạo đề thi</h2></div>
+                    <div className="teacher-heading-actions">
                     {/* Hộp chứa Chuông thông báo */}
                     <div className="relative">
                         <button
@@ -1245,25 +1245,8 @@ return (
                             </div>
                         )}
                     </div>
-
-                    {/* Nút hiển thị thông tin tên giáo viên giống ở ngoài */}
-                    <AccountMenu className="workspace-account" />
-                </div>
-            </header>
-
-            <section
-                className="workspace-main teacher-workspace teacher-create p-8 w-full max-w-7xl mx-auto"
-                onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && questionTab === 'manual') {
-                        e.preventDefault();
-                        handleAddQuestion();
-                    }
-                }}
-            >
-                <div className="teacher-page-heading">
-                    <div>
-                    <h2>Tạo đề thi</h2></div>
-                    <a href="#exam-settings" className="teacher-secondary-action"> Cài đặt & xuất bản</a>
+                    <a href="#exam-publish" className="teacher-secondary-action">Đến nút xuất bản</a>
+                    </div>
                 </div>
                 <History key={historyKey} blocked={isFileProcessing||isAiExtracting||isSubmitting||reviewIndex!==null||buildingPaper}
                     snapshot={{questions,previewQuestions,reviewSource,paperSource,originalPaper,questionTab,fileName,codes,aiFile}}
@@ -1295,6 +1278,263 @@ return (
                 )}
                 <div className="teacher-create-flow">
                     <div className="teacher-compose-stack">
+                        {/* Cài đặt đề thi */}
+                        <div id="exam-settings" className="teacher-settings-panel bg-white rounded border border-gray-200 p-8">
+                            <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
+                                 Cài đặt đề thi
+                            </h3>
+
+                            <div className="teacher-settings-grid">
+                                {/* NHÓM 1: THỜI GIAN */}
+                                <details className="teacher-setting-group" open>
+                                    <summary> Thời gian</summary>
+                                    <div className="space-y-4">
+                                        <div>
+                                            <label htmlFor="exam-duration" className="block text-sm font-semibold text-gray-700 mb-1.5">Thời gian làm bài</label>
+                                            <div className="relative">
+                                                <input id="exam-duration" type="number" min="1" value={duration} onChange={(e) => setDuration(e.target.value === '' ? '' : Number(e.target.value))} className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent pr-16" />
+                                                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-gray-400 font-semibold">phút</span>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label htmlFor="exam-start" className="block text-sm font-semibold text-gray-700 mb-1.5">Thời gian giao đề</label>
+                                            <div className="grid sm:grid-cols-2 gap-3">
+                                                <div>
+                                                    <p className="text-[11px] text-gray-400 font-bold uppercase mb-1">Từ</p>
+                                                    <input id="exam-start" type="datetime-local" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm" />
+                                                </div>
+                                                <div>
+                                                    <p className="text-[11px] text-gray-400 font-bold uppercase mb-1">Đến</p>
+                                                    <input aria-label="Thời gian kết thúc giao đề" type="datetime-local" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label htmlFor="exam-attempt-limit" className="block text-sm font-semibold text-gray-700 mb-1.5">Số lượt làm bài tối đa</label>
+                                            <p className="text-xs text-gray-500 mb-1">Nhập 0 nếu muốn cho phép làm bài không giới hạn</p>
+                                            <div className="relative">
+                                                <input id="exam-attempt-limit" type="number" min="0" value={attemptLimit} onChange={(e) => setAttemptLimit(e.target.value === '' ? '' : Number(e.target.value))} className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent pr-16" />
+                                                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-gray-400 font-semibold">lượt</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </details>
+
+                                {/* NHÓM 2: BẢO MẬT */}
+                                <details className="teacher-setting-group">
+                                    <summary> Bảo mật & Quyền truy cập</summary>
+                                    <div className="space-y-4">
+                                        <div>
+                                            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Quyền truy cập đề thi</label>
+                                            <select aria-label="Quyền truy cập đề thi"
+                                                value={accessType}
+                                                onChange={(e) => setAccessType(e.target.value)}
+                                                className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm font-medium cursor-pointer"
+                                            >
+                                                <option value="public">Bất kỳ ai có đường liên kết</option>
+                                                <option value="restricted">Hạn chế (Chỉ học sinh được chỉ định)</option>
+                                            </select>
+                                        </div>
+
+                                        {accessType === 'restricted' && (
+                                            <div className="p-4 bg-white rounded border border-gray-200 space-y-4">
+                                                <p className="text-xs font-bold text-gray-500 uppercase">Danh sách học sinh được phép làm bài:</p>
+
+                                                {/* Add from friends list */}
+                                                <div className="space-y-2">
+                                                    <label className="block text-xs font-semibold text-gray-600">Thêm từ bạn bè có sẵn:</label>
+                                                    <div className="flex gap-2">
+                                                        <select
+                                                            value={selectedFriendId}
+                                                            onChange={(e) => setSelectedFriendId(e.target.value)}
+                                                            className="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+                                                        >
+                                                            <option value="">-- Chọn bạn bè --</option>
+                                                            {friendsList.map(friend => (
+                                                                <option key={friend.id} value={friend.id}>
+                                                                    {friend.friendName} #{friend.friendShortId}
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleAddFriendToAllowed}
+                                                            className="px-3 py-2 bg-blue-600 text-white rounded text-xs font-bold hover:bg-blue-700"
+                                                        >
+                                                            Thêm
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {/* Add manually by name and ID */}
+                                                <div className="space-y-2 pt-2 border-t border-gray-100">
+                                                    <label className="block text-xs font-semibold text-gray-600">Nhập thủ công học sinh khác:</label>
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        <input
+                                                            type="text"
+                                                            aria-label="Tên học sinh được phép làm bài" placeholder="Tên học sinh"
+                                                            value={manualAllowedName}
+                                                            onChange={(e) => setManualAllowedName(e.target.value)}
+                                                            className="px-3 py-2 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:ring-1 focus:ring-blue-500"
+                                                        />
+                                                        <input
+                                                            type="text"
+                                                            aria-label="ID học sinh được phép làm bài" placeholder="ID (4 chữ số)"
+                                                            maxLength={4}
+                                                            value={manualAllowedId}
+                                                            onChange={(e) => setManualAllowedId(e.target.value)}
+                                                            className="px-3 py-2 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:ring-1 focus:ring-blue-500"
+                                                        />
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleAddManualToAllowed}
+                                                        className="w-full mt-1 py-2 bg-gray-900 text-white rounded text-xs font-bold hover:bg-black"
+                                                    >
+                                                        Thêm học sinh thủ công
+                                                    </button>
+                                                </div>
+
+                                                {/* Display allowed list */}
+                                                <div className="pt-2 border-t border-gray-100">
+                                                    <p className="text-[10px] font-black text-gray-400 uppercase mb-2">Đã thêm ({allowedUsers.length}):</p>
+                                                    {allowedUsers.length === 0 ? (
+                                                        <p className="text-[11px] text-gray-400 italic">Chưa có học sinh nào được chỉ định. Đề thi sẽ không thể làm bởi bất kì ai.</p>
+                                                    ) : (
+                                                        <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                                                            {allowedUsers.map((user, idx) => (
+                                                                <div key={idx} className="flex items-center justify-between p-2 bg-gray-50 rounded border border-gray-100 text-xs">
+                                                                    <span className="font-semibold text-gray-700">{user.name} <span className="text-gray-400">#{user.shortId}</span></span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleRemoveFromAllowed(idx)}
+                                                                        className="p-1 text-red-500 hover:bg-red-50 rounded text-action"
+                                                                        title="Xóa khỏi danh sách"
+                                                                    >
+                                                                        Xóa
+                                                                    </button>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        <div>
+                                            <label htmlFor="exam-password" className="block text-sm font-semibold text-gray-700 mb-1.5">Mật khẩu đề thi</label>
+                                            <div className="relative">
+
+                                                <input id="exam-password" type="text" value={examPassword} onChange={(e) => setExamPassword(e.target.value)} placeholder="Bỏ trống nếu không dùng" className="w-full pl-11 pr-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
+                                            </div>
+                                        </div>
+                                        <div className="pt-2">
+                                            <ExamSecurityOptions value={examSecurityLevel} onChange={setExamSecurityLevel} allowMobile={examAllowMobile} onAllowMobileChange={setExamAllowMobile} />
+                                        </div>
+                                    </div>
+                                </details>
+
+                                {/* NHÓM 3: CẤU HÌNH */}
+                                <details className="teacher-setting-group">
+                                    <summary> Cấu hình</summary>
+                                    <div className="divide-y divide-gray-100">
+                                        {originalPaper ? <p className="py-3 text-sm">Đề nguyên bản · Hiển thị tất cả câu theo thứ tự gốc.</p> : <>
+                                        <div className="py-3" role="group" aria-labelledby="flow-title">
+                                            <p id="flow-title" className="text-sm font-semibold text-gray-700 mb-1">Cách hiển thị khi làm bài</p>
+                                            <p className="text-xs text-gray-400 leading-relaxed mb-3">Học sinh thấy toàn bộ đề, từng câu một, hoặc từng nhóm câu.</p>
+                                            <div className="flow-choices" role="radiogroup" aria-labelledby="flow-title">
+                                                {[
+                                                    { value: 'all', title: 'Tất cả câu', hint: 'Cuộn trên một trang' },
+                                                    { value: 'single', title: 'Từng câu', hint: 'Mỗi trang một câu' },
+                                                    { value: 'group', title: 'Theo nhóm', hint: 'Mỗi trang n câu' },
+                                                ].map((o) => (
+                                                    <button key={o.value} type="button" role="radio" aria-checked={displayMode === o.value} data-active={displayMode === o.value} onClick={() => setDisplayMode(o.value)}>
+                                                        <strong>{o.title}</strong><span>{o.hint}</span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            {displayMode === 'group' && (
+                                                <div className="mt-3 flex items-center gap-3">
+                                                    <label htmlFor="exam-page-size" className="text-sm font-medium text-gray-700">Số câu mỗi trang</label>
+                                                    <input id="exam-page-size" type="number" min="2" max={MAX_PAGE_SIZE} value={pageSize} onChange={(e) => setPageSize(e.target.value)} className="w-24 px-3 py-2 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 text-sm font-semibold" />
+                                                    {questions.length > 0 && Number(pageSize) >= 2 && <span className="text-xs text-gray-400">≈ {Math.ceil(questions.length / Number(pageSize))} trang</span>}
+                                                </div>
+                                            )}
+                                        </div>
+                                        {displayMode !== 'all' && (
+                                            <ToggleSwitch
+                                                enabled={allowBack}
+                                                onChange={setAllowBack}
+                                                label="Cho phép quay lại câu trước"
+                                                description={allowBack ? 'Học sinh có thể xem và sửa các câu đã làm.' : 'Đã sang trang tiếp theo là khóa trang trước – không thể xem hay sửa lại.'}
+                                            />
+                                        )}
+                                        <ToggleSwitch
+                                            enabled={shuffleQuestions}
+                                            onChange={setShuffleQuestions}
+                                            label="Đảo câu hỏi"
+                                            description="Xáo trộn thứ tự câu hỏi cho mỗi học sinh."
+                                        />
+                                        <ToggleSwitch
+                                            enabled={shuffleOptions}
+                                            onChange={setShuffleOptions}
+                                            label="Đảo đáp án"
+                                            description="Xáo trộn vị trí các đáp án A, B, C, D."
+                                        />
+                                        <ToggleSwitch
+                                            enabled={personalVariants}
+                                            onChange={setPersonalVariants}
+                                            label="Sinh biến thể đề riêng"
+                                            description={personalVariants ? 'Mỗi học sinh nhận dữ kiện riêng cho các câu có tham số; máy chủ tính đáp án và lưu biến thể để chấm lại, phúc khảo.' : 'Đang tắt: câu có tham số dùng giá trị mặc định giống nhau cho mọi học sinh.'}
+                                        />
+                                        <ToggleSwitch
+                                            enabled={verifyUnderstanding}
+                                            onChange={setVerifyUnderstanding}
+                                            label="Câu hỏi xác minh hiểu bài"
+                                            description={verifyUnderstanding ? 'Giao các câu xác minh đã duyệt ngay sau câu chính; không tính điểm, mỗi câu được cộng 1 phút. Kết quả lưu để giáo viên xem xét.' : 'Đang tắt: câu xác minh trong đề không được giao cho học sinh.'}
+                                        />
+                                        {verifyUnderstanding && <div className="py-2 flex items-center justify-between gap-3">
+                                            <label htmlFor="checks-per-main" className="text-sm text-gray-700">Số câu xác minh mỗi câu chính</label>
+                                            <select id="checks-per-main" value={checksPerMain} onChange={e => setChecksPerMain(Number(e.target.value))} className="px-2 py-1 border border-gray-200 rounded text-sm">
+                                                <option value={0}>Tất cả câu đã duyệt (tối đa 3)</option>
+                                                <option value={1}>Máy chủ chọn ngẫu nhiên 1 câu</option>
+                                                <option value={2}>Máy chủ chọn ngẫu nhiên 2 câu</option>
+                                                <option value={3}>Máy chủ chọn ngẫu nhiên 3 câu</option>
+                                            </select>
+                                        </div>}
+                                        </>}
+                                        <div className="py-3">
+                                            <label className="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-2">
+                                                 Chế độ xem lại bài thi
+                                            </label>
+                                            <p className="text-xs text-gray-400 mt-0.5 leading-relaxed mb-3">Quyết định khi nào học sinh có thể xem lại chi tiết đáp án.</p>
+                                            <select aria-label="Chế độ xem lại bài thi"
+                                                value={reviewMode}
+                                                onChange={(e) => setReviewMode(e.target.value)}
+                                                className="w-full px-4 py-2 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm cursor-pointer font-medium"
+                                            >
+                                                <option value="always">Luôn cho phép (Ngay sau khi nộp)</option>
+                                                <option value="never">Không bao giờ cho phép</option>
+                                                <option value="after_time">Mở sau một thời gian cụ thể</option>
+                                            </select>
+                                            {reviewMode === 'after_time' && (
+                                                <div className="mt-3 pl-3 border-l-2 border-blue-200">
+                                                    <p className="text-[11px] text-gray-400 font-bold uppercase mb-1">Thời điểm mở khóa xem lại</p>
+                                                    <input
+                                                        type="datetime-local"
+                                                        value={reviewTime}
+                                                        onChange={(e) => setReviewTime(e.target.value)}
+                                                        className="w-full px-3 py-2 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 text-sm font-medium"
+                                                    />
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </details>
+
+                                </div>
+                        </div>
+
                         {/* Form tạo đề */}
                         <div className="teacher-compose-panel bg-white rounded border border-gray-200 p-8">
                             <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
@@ -1937,269 +2177,13 @@ return (
                             </div>
                         </div>
 
-                        {/* Cài đặt đề thi */}
-                        <div id="exam-settings" className="teacher-settings-panel bg-white rounded border border-gray-200 p-8">
-                            <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                                 Cài đặt đề thi
-                            </h3>
-
-                            <div className="teacher-settings-grid">
-                                {/* NHÓM 1: THỜI GIAN */}
-                                <details className="teacher-setting-group" open>
-                                    <summary> Thời gian</summary>
-                                    <div className="space-y-4">
-                                        <div>
-                                            <label htmlFor="exam-duration" className="block text-sm font-semibold text-gray-700 mb-1.5">Thời gian làm bài</label>
-                                            <div className="relative">
-                                                <input id="exam-duration" type="number" min="1" value={duration} onChange={(e) => setDuration(e.target.value === '' ? '' : Number(e.target.value))} className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent pr-16" />
-                                                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-gray-400 font-semibold">phút</span>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <label htmlFor="exam-start" className="block text-sm font-semibold text-gray-700 mb-1.5">Thời gian giao đề</label>
-                                            <div className="grid sm:grid-cols-2 gap-3">
-                                                <div>
-                                                    <p className="text-[11px] text-gray-400 font-bold uppercase mb-1">Từ</p>
-                                                    <input id="exam-start" type="datetime-local" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-[11px] text-gray-400 font-bold uppercase mb-1">Đến</p>
-                                                    <input aria-label="Thời gian kết thúc giao đề" type="datetime-local" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm" />
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <label htmlFor="exam-attempt-limit" className="block text-sm font-semibold text-gray-700 mb-1.5">Số lượt làm bài tối đa</label>
-                                            <p className="text-xs text-gray-500 mb-1">Nhập 0 nếu muốn cho phép làm bài không giới hạn</p>
-                                            <div className="relative">
-                                                <input id="exam-attempt-limit" type="number" min="0" value={attemptLimit} onChange={(e) => setAttemptLimit(e.target.value === '' ? '' : Number(e.target.value))} className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent pr-16" />
-                                                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-gray-400 font-semibold">lượt</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </details>
-
-                                {/* NHÓM 2: BẢO MẬT */}
-                                <details className="teacher-setting-group">
-                                    <summary> Bảo mật & Quyền truy cập</summary>
-                                    <div className="space-y-4">
-                                        <div>
-                                            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Quyền truy cập đề thi</label>
-                                            <select aria-label="Quyền truy cập đề thi"
-                                                value={accessType}
-                                                onChange={(e) => setAccessType(e.target.value)}
-                                                className="w-full px-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm font-medium cursor-pointer"
-                                            >
-                                                <option value="public">Bất kỳ ai có đường liên kết</option>
-                                                <option value="restricted">Hạn chế (Chỉ học sinh được chỉ định)</option>
-                                            </select>
-                                        </div>
-
-                                        {accessType === 'restricted' && (
-                                            <div className="p-4 bg-white rounded border border-gray-200 space-y-4">
-                                                <p className="text-xs font-bold text-gray-500 uppercase">Danh sách học sinh được phép làm bài:</p>
-
-                                                {/* Add from friends list */}
-                                                <div className="space-y-2">
-                                                    <label className="block text-xs font-semibold text-gray-600">Thêm từ bạn bè có sẵn:</label>
-                                                    <div className="flex gap-2">
-                                                        <select
-                                                            value={selectedFriendId}
-                                                            onChange={(e) => setSelectedFriendId(e.target.value)}
-                                                            className="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
-                                                        >
-                                                            <option value="">-- Chọn bạn bè --</option>
-                                                            {friendsList.map(friend => (
-                                                                <option key={friend.id} value={friend.id}>
-                                                                    {friend.friendName} #{friend.friendShortId}
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                        <button
-                                                            type="button"
-                                                            onClick={handleAddFriendToAllowed}
-                                                            className="px-3 py-2 bg-blue-600 text-white rounded text-xs font-bold hover:bg-blue-700"
-                                                        >
-                                                            Thêm
-                                                        </button>
-                                                    </div>
-                                                </div>
-
-                                                {/* Add manually by name and ID */}
-                                                <div className="space-y-2 pt-2 border-t border-gray-100">
-                                                    <label className="block text-xs font-semibold text-gray-600">Nhập thủ công học sinh khác:</label>
-                                                    <div className="grid grid-cols-2 gap-2">
-                                                        <input
-                                                            type="text"
-                                                            aria-label="Tên học sinh được phép làm bài" placeholder="Tên học sinh"
-                                                            value={manualAllowedName}
-                                                            onChange={(e) => setManualAllowedName(e.target.value)}
-                                                            className="px-3 py-2 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:ring-1 focus:ring-blue-500"
-                                                        />
-                                                        <input
-                                                            type="text"
-                                                            aria-label="ID học sinh được phép làm bài" placeholder="ID (4 chữ số)"
-                                                            maxLength={4}
-                                                            value={manualAllowedId}
-                                                            onChange={(e) => setManualAllowedId(e.target.value)}
-                                                            className="px-3 py-2 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:ring-1 focus:ring-blue-500"
-                                                        />
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleAddManualToAllowed}
-                                                        className="w-full mt-1 py-2 bg-gray-900 text-white rounded text-xs font-bold hover:bg-black"
-                                                    >
-                                                        Thêm học sinh thủ công
-                                                    </button>
-                                                </div>
-
-                                                {/* Display allowed list */}
-                                                <div className="pt-2 border-t border-gray-100">
-                                                    <p className="text-[10px] font-black text-gray-400 uppercase mb-2">Đã thêm ({allowedUsers.length}):</p>
-                                                    {allowedUsers.length === 0 ? (
-                                                        <p className="text-[11px] text-gray-400 italic">Chưa có học sinh nào được chỉ định. Đề thi sẽ không thể làm bởi bất kì ai.</p>
-                                                    ) : (
-                                                        <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-                                                            {allowedUsers.map((user, idx) => (
-                                                                <div key={idx} className="flex items-center justify-between p-2 bg-gray-50 rounded border border-gray-100 text-xs">
-                                                                    <span className="font-semibold text-gray-700">{user.name} <span className="text-gray-400">#{user.shortId}</span></span>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => handleRemoveFromAllowed(idx)}
-                                                                        className="p-1 text-red-500 hover:bg-red-50 rounded text-action"
-                                                                        title="Xóa khỏi danh sách"
-                                                                    >
-                                                                        Xóa
-                                                                    </button>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        <div>
-                                            <label htmlFor="exam-password" className="block text-sm font-semibold text-gray-700 mb-1.5">Mật khẩu đề thi</label>
-                                            <div className="relative">
-
-                                                <input id="exam-password" type="text" value={examPassword} onChange={(e) => setExamPassword(e.target.value)} placeholder="Bỏ trống nếu không dùng" className="w-full pl-11 pr-4 py-3 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent" />
-                                            </div>
-                                        </div>
-                                        <div className="pt-2">
-                                            <ExamSecurityOptions value={examSecurityLevel} onChange={setExamSecurityLevel} allowMobile={examAllowMobile} onAllowMobileChange={setExamAllowMobile} />
-                                        </div>
-                                    </div>
-                                </details>
-
-                                {/* NHÓM 3: CẤU HÌNH */}
-                                <details className="teacher-setting-group">
-                                    <summary> Cấu hình</summary>
-                                    <div className="divide-y divide-gray-100">
-                                        {originalPaper ? <p className="py-3 text-sm">Đề nguyên bản · Hiển thị tất cả câu theo thứ tự gốc.</p> : <>
-                                        <div className="py-3" role="group" aria-labelledby="flow-title">
-                                            <p id="flow-title" className="text-sm font-semibold text-gray-700 mb-1">Cách hiển thị khi làm bài</p>
-                                            <p className="text-xs text-gray-400 leading-relaxed mb-3">Học sinh thấy toàn bộ đề, từng câu một, hoặc từng nhóm câu.</p>
-                                            <div className="flow-choices" role="radiogroup" aria-labelledby="flow-title">
-                                                {[
-                                                    { value: 'all', title: 'Tất cả câu', hint: 'Cuộn trên một trang' },
-                                                    { value: 'single', title: 'Từng câu', hint: 'Mỗi trang một câu' },
-                                                    { value: 'group', title: 'Theo nhóm', hint: 'Mỗi trang n câu' },
-                                                ].map((o) => (
-                                                    <button key={o.value} type="button" role="radio" aria-checked={displayMode === o.value} data-active={displayMode === o.value} onClick={() => setDisplayMode(o.value)}>
-                                                        <strong>{o.title}</strong><span>{o.hint}</span>
-                                                    </button>
-                                                ))}
-                                            </div>
-                                            {displayMode === 'group' && (
-                                                <div className="mt-3 flex items-center gap-3">
-                                                    <label htmlFor="exam-page-size" className="text-sm font-medium text-gray-700">Số câu mỗi trang</label>
-                                                    <input id="exam-page-size" type="number" min="2" max={MAX_PAGE_SIZE} value={pageSize} onChange={(e) => setPageSize(e.target.value)} className="w-24 px-3 py-2 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 text-sm font-semibold" />
-                                                    {questions.length > 0 && Number(pageSize) >= 2 && <span className="text-xs text-gray-400">≈ {Math.ceil(questions.length / Number(pageSize))} trang</span>}
-                                                </div>
-                                            )}
-                                        </div>
-                                        {displayMode !== 'all' && (
-                                            <ToggleSwitch
-                                                enabled={allowBack}
-                                                onChange={setAllowBack}
-                                                label="Cho phép quay lại câu trước"
-                                                description={allowBack ? 'Học sinh có thể xem và sửa các câu đã làm.' : 'Đã sang trang tiếp theo là khóa trang trước – không thể xem hay sửa lại.'}
-                                            />
-                                        )}
-                                        <ToggleSwitch
-                                            enabled={shuffleQuestions}
-                                            onChange={setShuffleQuestions}
-                                            label="Đảo câu hỏi"
-                                            description="Xáo trộn thứ tự câu hỏi cho mỗi học sinh."
-                                        />
-                                        <ToggleSwitch
-                                            enabled={shuffleOptions}
-                                            onChange={setShuffleOptions}
-                                            label="Đảo đáp án"
-                                            description="Xáo trộn vị trí các đáp án A, B, C, D."
-                                        />
-                                        <ToggleSwitch
-                                            enabled={personalVariants}
-                                            onChange={setPersonalVariants}
-                                            label="Sinh biến thể đề riêng"
-                                            description={personalVariants ? 'Mỗi học sinh nhận dữ kiện riêng cho các câu có tham số; máy chủ tính đáp án và lưu biến thể để chấm lại, phúc khảo.' : 'Đang tắt: câu có tham số dùng giá trị mặc định giống nhau cho mọi học sinh.'}
-                                        />
-                                        <ToggleSwitch
-                                            enabled={verifyUnderstanding}
-                                            onChange={setVerifyUnderstanding}
-                                            label="Câu hỏi xác minh hiểu bài"
-                                            description={verifyUnderstanding ? 'Giao các câu xác minh đã duyệt ngay sau câu chính; không tính điểm, mỗi câu được cộng 1 phút. Kết quả lưu để giáo viên xem xét.' : 'Đang tắt: câu xác minh trong đề không được giao cho học sinh.'}
-                                        />
-                                        {verifyUnderstanding && <div className="py-2 flex items-center justify-between gap-3">
-                                            <label htmlFor="checks-per-main" className="text-sm text-gray-700">Số câu xác minh mỗi câu chính</label>
-                                            <select id="checks-per-main" value={checksPerMain} onChange={e => setChecksPerMain(Number(e.target.value))} className="px-2 py-1 border border-gray-200 rounded text-sm">
-                                                <option value={0}>Tất cả câu đã duyệt (tối đa 3)</option>
-                                                <option value={1}>Máy chủ chọn ngẫu nhiên 1 câu</option>
-                                                <option value={2}>Máy chủ chọn ngẫu nhiên 2 câu</option>
-                                                <option value={3}>Máy chủ chọn ngẫu nhiên 3 câu</option>
-                                            </select>
-                                        </div>}
-                                        </>}
-                                        <div className="py-3">
-                                            <label className="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-2">
-                                                 Chế độ xem lại bài thi
-                                            </label>
-                                            <p className="text-xs text-gray-400 mt-0.5 leading-relaxed mb-3">Quyết định khi nào học sinh có thể xem lại chi tiết đáp án.</p>
-                                            <select aria-label="Chế độ xem lại bài thi"
-                                                value={reviewMode}
-                                                onChange={(e) => setReviewMode(e.target.value)}
-                                                className="w-full px-4 py-2 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm cursor-pointer font-medium"
-                                            >
-                                                <option value="always">Luôn cho phép (Ngay sau khi nộp)</option>
-                                                <option value="never">Không bao giờ cho phép</option>
-                                                <option value="after_time">Mở sau một thời gian cụ thể</option>
-                                            </select>
-                                            {reviewMode === 'after_time' && (
-                                                <div className="mt-3 pl-3 border-l-2 border-blue-200">
-                                                    <p className="text-[11px] text-gray-400 font-bold uppercase mb-1">Thời điểm mở khóa xem lại</p>
-                                                    <input
-                                                        type="datetime-local"
-                                                        value={reviewTime}
-                                                        onChange={(e) => setReviewTime(e.target.value)}
-                                                        className="w-full px-3 py-2 bg-white border border-gray-200 rounded outline-none focus:ring-2 focus:ring-blue-500 text-sm font-medium"
-                                                    />
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                </details>
-
-                                </div>
-                            <div className="teacher-publish-row">
+                            <div id="exam-publish" className="teacher-publish-row">
                                 <div><strong>{questions.length} câu hỏi trong đề</strong><p>Kiểm tra nội dung và cài đặt trước khi xuất bản.</p></div>
                                 {/* NÚT XUẤT BẢN */}
                                 <button onClick={handleSaveExam} disabled={isSubmitting} className="w-full py-4 bg-blue-600 text-white rounded font-black text-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">
                                     {isSubmitting ? "ĐANG LƯU..." : `Xuất bản đề thi (${questions.length} câu)`}
                                 </button>
                             </div>
-                        </div>
                     </div>
 
                     {/* Đề thi gần đây */}

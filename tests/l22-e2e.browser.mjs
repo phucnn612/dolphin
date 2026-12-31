@@ -2,6 +2,7 @@
 // The shared launcher mocks the permission and the one-screen result, never OS capture.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { ASSISTANT_ENABLED } from '../src/features/assistant/AssistantContext.js';
 import { localExamBrowser } from './helpers/localExamBrowser.mjs';
 import { EXAMS, ACCOUNTS } from '../scripts/local/fixtures.mjs';
 
@@ -195,28 +196,34 @@ try {
 
   await test('shield', async () => {
     const page = await role('student1');
-    const other = await page.context().newPage();
-    await other.goto(web.url + '/student?as=student1');
-    const ai = other.getByRole('button', { name: 'Mở trợ lý Dolphin AI' }).first();
-    await ai.waitFor();
-    await ai.click();
-    await other.getByLabel('Tin nhắn cho Dolphin AI').waitFor();
-    const separate = await role('student1', '/student');
-    await button(separate, 'Mở trợ lý Dolphin AI').first().click();
-    const input = separate.getByLabel('Tin nhắn cho Dolphin AI');
-    await input.fill('Hướng dẫn vào lớp');
-    await page.bringToFront();
+    // The assistant is switched off for now: its own steps run only when it is back.
+    let other, ai, separate, input;
+    if (ASSISTANT_ENABLED) {
+      other = await page.context().newPage();
+      await other.goto(web.url + '/student?as=student1');
+      ai = other.getByRole('button', { name: 'Mở trợ lý Dolphin AI' }).first();
+      await ai.waitFor();
+      await ai.click();
+      await other.getByLabel('Tin nhắn cho Dolphin AI').waitFor();
+      separate = await role('student1', '/student');
+      await button(separate, 'Mở trợ lý Dolphin AI').first().click();
+      input = separate.getByLabel('Tin nhắn cho Dolphin AI');
+      await input.fill('Hướng dẫn vào lớp');
+      await page.bringToFront();
+    }
     await lobby(page, exams.advanced, 'student1');
     await start(page);
     const math = page.locator('#q-1 .katex').first();
     await math.waitFor();
-    await ai.waitFor({ state: 'hidden' });
-    await other.getByLabel('Tin nhắn cho Dolphin AI').waitFor({ state: 'hidden' });
-    // A separate browser context has no local marker. The real API checks the same account.
-    const denied = separate.waitForResponse(r => r.url().endsWith('/api/import/askAssistant'));
-    await input.press('Enter');
-    assert.equal((await denied).status(), 400);
-    await separate.getByText(/Chức năng AI của Dolphin tạm tắt/).waitFor();
+    if (ASSISTANT_ENABLED) {
+      await ai.waitFor({ state: 'hidden' });
+      await other.getByLabel('Tin nhắn cho Dolphin AI').waitFor({ state: 'hidden' });
+      // A separate browser context has no local marker. The real API checks the same account.
+      const denied = separate.waitForResponse(r => r.url().endsWith('/api/import/askAssistant'));
+      await input.press('Enter');
+      assert.equal((await denied).status(), 400);
+      await separate.getByText(/Chức năng AI của Dolphin tạm tắt/).waitFor();
+    }
     // Ordinary extension-style changes outside the exam must not cause a lock.
     await page.evaluate(() => {
       const helper = document.createElement('aside');
@@ -250,12 +257,14 @@ try {
     await resume(page);
     await math.waitFor();
     await submit(page);
-    await ai.waitFor();
-    await other.getByLabel('Tin nhắn cho Dolphin AI').waitFor();
-    await input.fill('Hướng dẫn vào lớp');
-    await input.press('Enter');
-    // The emulator never contacts Gemini. Only the offline provider message remains.
-    await separate.getByText(/Trợ lý AI hiện chưa sẵn sàng/).waitFor();
+    if (ASSISTANT_ENABLED) {
+      await ai.waitFor();
+      await other.getByLabel('Tin nhắn cho Dolphin AI').waitFor();
+      await input.fill('Hướng dẫn vào lớp');
+      await input.press('Enter');
+      // The emulator never contacts Gemini. Only the offline provider message remains.
+      await separate.getByText(/Trợ lý AI hiện chưa sẵn sàng/).waitFor();
+    }
   });
 
   await test('reload', async () => {

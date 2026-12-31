@@ -147,7 +147,7 @@ export default function ReviewExam() {
                     <OriginalPaper paper={submission.originalPaper} page={paperPage} onPage={setPaperPage}/>
                 </div>}
                 {/* Filters */}
-                <div className="flex flex-wrap items-center gap-1 mb-6 bg-white p-1 rounded border border-gray-200 sticky top-4 z-40">
+                <div className="flex flex-wrap items-center gap-1 mb-6 bg-white p-1 rounded border border-gray-200 review-filters">
                     {filters.map(([value, label, count]) => (
                         <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}
                             className={`flex-1 py-2 px-3 border-0 rounded text-sm whitespace-nowrap ${filter === value ? 'bg-gray-100 text-gray-900 font-bold' : 'text-gray-500 hover:bg-gray-50'}`}

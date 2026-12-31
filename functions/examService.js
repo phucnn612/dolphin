@@ -1,5 +1,6 @@
 import { monitored, startIndex, nextIndex, answersToSave, examForStudent, pageCount, revealedChecks } from './strictDelivery.js';
 import { mediaService, attachMedia, sweepMedia } from './examMedia.js';
+import { documentService } from './documentService.js';
 import { identify, alignKeys, keyManager } from './keyManager.js';
 import { sheetQuestions } from './questionTypes.js';
 import { createHash } from 'node:crypto';
@@ -183,6 +184,7 @@ export function createExamService(db, now = Date.now) {
   };
   return {
     ...mediaService(db,now,stateId),
+    ...documentService(db,now),
     manageKeys: keyManager(db,ref,now),
     async checkMaintenance() {
       const config = (await db.collection('securityConfig').doc('exams').get()).data();
@@ -218,6 +220,8 @@ export function createExamService(db, now = Date.now) {
       metadata.verifyUnderstanding = input.verifyUnderstanding === true;
       if (metadata.verifyUnderstanding && checksPerMain) metadata.checksPerMain = checksPerMain;
       metadata.allowedUsers = input.accessType === 'restricted' ? await resolveRoster(input.allowedUsers) : [];
+      // Cấp 1 ('normal') no longer exists: a page still open from before stores it as off.
+      if (metadata.securityLevel === 'normal') metadata.securityLevel = 'off';
       // The phone switch only exists under Cấp 2; any other level stores it as off.
       metadata.allowMobile = metadata.securityLevel === 'strict' && metadata.allowMobile === true;
       const profile = requireDoc(await ref('users', uid).get());

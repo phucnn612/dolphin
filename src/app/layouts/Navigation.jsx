@@ -12,10 +12,11 @@ export default function Navigation() {
       <div className="header-inner page-width">
         <Link to="/" className="brand" aria-label="Dolphin — Trang chủ">Dolphin</Link>
         <nav className="site-nav" aria-label="Điều hướng chính">
-          {pathname !== '/' && <NavLink to="/">Trang chủ</NavLink>}
+          <NavLink to="/" end>Trang chủ</NavLink>
           {currentUser && <>
             <NavLink to="/teacher">Giáo viên</NavLink>
             <NavLink to="/student">Học sinh</NavLink>
+            <NavLink to="/documents">Tài liệu</NavLink>
             <NavLink to="/friends">Bạn bè</NavLink>
           </>}
         </nav>
@@ -24,6 +25,13 @@ export default function Navigation() {
           <Link to="/login" className="button-secondary">Đăng nhập</Link>
         )}
       </div>
+      {currentUser && pathname.startsWith('/teacher') && (
+        <nav className="teacher-tabs page-width" aria-label="Điều hướng giáo viên">
+          <NavLink to="/teacher" end>Tạo đề thi</NavLink>
+          {/* Also lit on an exam's submissions page, which lives under /teacher/exam/. */}
+          <Link to="/teacher/exams" {...(pathname.startsWith('/teacher/exam') && { className: 'active', 'aria-current': 'page' })}>Đề thi của tôi</Link>
+        </nav>
+      )}
     </header>
   );
 }

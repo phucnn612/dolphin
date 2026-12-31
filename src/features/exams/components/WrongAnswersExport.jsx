@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import RichTextRenderer from '@/shared/components/RichTextRenderer';
 import { getExamImage } from '../services/examApi';
-import { wrongAnswerItems } from '../utils/wrongAnswers';
+import { wrongAnswerItems, wrongAnswersFileName } from '../utils/wrongAnswers';
 
 const PROTECTED = /https:\/\/dolphin\.invalid\/media\/([A-Za-z0-9]{20})/g;
 
@@ -38,13 +38,17 @@ export default function WrongAnswersExport({ submission, questions }) {
     try {
       const [{ wrongAnswersDocx }, { download }] = await Promise.all([import('../services/wrongAnswersDocx'), import('../services/examExports')]);
       const bytes = await wrongAnswersDocx({ title: submission.examTitle, student: submission.studentName, score: submission.score, note }, items);
-      download(bytes, ('Câu sai - ' + submission.examTitle).replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.docx');
+      download(bytes, wrongAnswersFileName(submission) + '.docx');
       setMessage('');
     } catch (error) { console.error(error); setMessage('Chưa tạo được file Word. Hãy thử "In / Lưu PDF".'); }
   };
   const print = async () => {
     // Lazy pictures further down must be loaded before the page is captured.
     await Promise.all(Array.from(modal.current.querySelectorAll('img'), img => { img.loading = 'eager'; return img.decode().catch(() => {}); }));
+    // "Lưu thành PDF" suggests the page title as the file name.
+    const title = document.title;
+    document.title = wrongAnswersFileName(submission);
+    window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
     window.print();
   };
 
@@ -67,6 +71,10 @@ export default function WrongAnswersExport({ submission, questions }) {
         {items.map(item => <section key={item.number}>
           <p className="export-heading">Câu {item.number} ({item.status}).</p>
           <RichTextRenderer content={item.content} />
+          {item.choices && <div className="export-line">
+            <p className="export-bank"><i>Các đáp án:</i></p>
+            {item.choices.map(choice => <div key={choice.label} className="export-choice export-bank-choice"><span>{choice.label}</span><RichTextRenderer content={choice.text} /></div>)}
+          </div>}
           {item.lines.map(line => <div key={line.label} className="export-line">
             <div className="export-choice"><span>{line.label}</span><RichTextRenderer content={line.text} /></div>
             {line.key !== undefined && <div className="export-pair">

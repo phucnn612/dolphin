@@ -1,8 +1,6 @@
 import useDocumentTitle from '@/shared/hooks/useDocumentTitle';
-import AccountMenu from '@/shared/components/AccountMenu';
 import { securityLevel, allowsMobile, storedSecurity } from '../utils/examSecurity';
 import { withTimeout } from '@/shared/utils/runtimeSafety';
-import TeacherSidebar from '../components/TeacherSidebar';
 import ExamSecurityOptions from '../components/ExamSecurityOptions';
 import { useState, useEffect } from "react";
 import { db } from "@/shared/config/firestore";
@@ -243,22 +241,9 @@ export default function ManageExams() {
     );
 
     return (
-        <div className="teacher-layout min-h-screen flex w-full">
-            {/* Sidebar - Dolphin Style */}
-            <TeacherSidebar />
-
+        <div className="teacher-layout">
             {/* Main Content Area */}
-            <div className="flex-1 flex flex-col min-w-0">
-                <header className="border-b border-gray-200 bg-white sticky top-0 z-40 px-8 py-4 flex justify-between items-center">
-                    <nav aria-label="Vị trí" className="workspace-crumbs">
-                        <Link to="/" className="back-home">Trang chủ</Link>
-                        <span aria-hidden="true">/</span>
-                        <span aria-current="page">Đề thi của tôi</span>
-                    </nav>
-
-                    <AccountMenu className="workspace-account ml-auto" />
-                </header>
-
+            <div>
                 <section className="workspace-main teacher-workspace teacher-manage p-8 w-full max-w-7xl mx-auto">
                     <div className="max-w-7xl mx-auto">
                         <div className="teacher-page-heading">

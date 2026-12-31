@@ -15,8 +15,6 @@ import { useParams, Link } from "react-router-dom";
 import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocsFromServer, deleteDoc, doc, getDocFromServer } from "firebase/firestore";
 
-import TeacherSidebar from '../components/TeacherSidebar';
-import AccountMenu from '@/shared/components/AccountMenu';
 import { formatCount } from '../utils/formatCount';
 
 const getAttemptNumber = (sub, allSubs) => {
@@ -176,13 +174,8 @@ export default function ExamSubmissions() {
     }
 
     return (
-        <div className="teacher-layout min-h-screen flex w-full">
-            <TeacherSidebar />
-            <div className="flex-1 flex flex-col min-w-0">
-                <header className="border-b border-gray-200 bg-white sticky top-0 z-40 px-8 py-4 flex justify-between items-center gap-4">
-                    <nav aria-label="Vị trí" className="workspace-crumbs"><Link to="/teacher/exams" className="flex items-center gap-1 text-blue-600"> Đề thi của tôi</Link></nav>
-                    <AccountMenu className="workspace-account" />
-                </header>
+        <div className="teacher-layout">
+            <div>
                 <section className="workspace-main teacher-workspace teacher-submissions w-full mx-auto">
           {loadError && <p role="alert">{loadError} <button className="underline" onClick={fetchSubmissions}>Thử lại</button></p>}
             <div className="teacher-page-heading">
