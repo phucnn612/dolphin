@@ -4,6 +4,7 @@ import { auth } from "@/shared/config/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { examImages } from "@/shared/utils/examImages";
 import { storageOperation, withTimeout } from '@/shared/utils/runtimeSafety';
+import { forgetProfile, savedProfile, saveProfile } from '../services/savedProfile';
 
 // Firestore is fetched only once someone is signed in: visitors on the landing and login
 // pages never download it. Both modules are cached after the first call.
@@ -29,6 +30,13 @@ export const AuthProvider = ({ children }) => {
             setError('');
             setCurrentUser(null);
             storageOperation(user ? 'setItem' : 'removeItem', SIGNED_IN_HINT, '1');
+            if (!user) forgetProfile();
+            // Known from last time: open the page now and check the profile behind it.
+            const saved = user && savedProfile(user.uid);
+            if (saved) {
+                setCurrentUser({ uid: user.uid, email: user.email, displayName: user.displayName, ...saved });
+                setLoading(false);
+            }
             try {
             if (user) {
                 const [{ doc, setDoc, getDoc }, { db }] = await withTimeout(loadFirestore());
@@ -60,13 +68,17 @@ export const AuthProvider = ({ children }) => {
                     }
                 }
 
-                if (active && request === generation) setCurrentUser(userData);
+                if (active && request === generation) {
+                    saveProfile(userData);
+                    // The same profile again would restart every page that depends on it, an exam included.
+                    if (saved?.role !== userData.role || saved?.shortId !== userData.shortId) setCurrentUser(userData);
+                }
             } else {
                 if (active && request === generation) setCurrentUser(null);
             }
             } catch (err) {
                 console.error('Không tải được hồ sơ đăng nhập:', err);
-                if (active && request === generation) setError('Không tải được hồ sơ đăng nhập. Kiểm tra kết nối rồi thử lại.');
+                if (active && request === generation && !saved) setError('Không tải được hồ sơ đăng nhập. Kiểm tra kết nối rồi thử lại.');
             } finally {
                 if (active && request === generation) setLoading(false);
             }

@@ -24,6 +24,16 @@
   <meta property="twitter:title" content="Dolphin - Hệ thống quản lý thi thông minh" />
   <meta property="twitter:description" content="Dolphin là nền tảng quản lý và tổ chức thi cử trực tuyến thông minh, tích hợp AI hiện đại dành cho giáo viên và học sinh. Giúp tạo đề thi nhanh chóng, chấm điểm tự động và phân tích kết quả học tập trực quan." />
   <meta property="twitter:image" content="/og-image.jpg" />
+  <!-- Someone signed in before: open the connections to Firebase while the app itself still downloads. -->
+  <script>
+    try {
+      if (localStorage.getItem('dolphin:signed-in')) ['identitytoolkit', 'firestore'].forEach(function (name) {
+        var link = document.createElement('link');
+        link.rel = 'preconnect'; link.crossOrigin = 'anonymous'; link.href = 'https://' + name + '.googleapis.com';
+        document.head.appendChild(link);
+      });
+    } catch (e) { /* storage is off: the connections open when needed */ }
+  </script>
 </head>
 
 <body>

@@ -42,6 +42,21 @@ test('no login, a bad token or a missing App Check token never touches data', as
   }
 });
 
+test('login and App Check are verified together, and both must pass before any data is read', async () => {
+  const calls = [], waits = {};
+  const wait = name => new Promise((resolve, reject) => { calls.push(name); waits[name] = { resolve, reject }; });
+  const handle = createExamHttpHandler({ verifyUser: () => wait('user'), verifyAppCheck: () => wait('app'),
+    service: { checkMaintenance: async () => calls.push('data'), rateLimit: async () => calls.push('data'), getExamInfo: async () => ({}) } });
+  const answer = handle({ method: 'POST', name: 'getExamInfo' });
+  assert.deepEqual(calls, ['user', 'app']);
+  waits.user.resolve('u1');
+  await new Promise(setImmediate);
+  assert.deepEqual(calls, ['user', 'app']);
+  waits.app.reject(new ApiError(401, 'unauthenticated', 'x'));
+  assert.equal((await answer).status, 401);
+  assert.deepEqual(calls, ['user', 'app']);
+});
+
 test('only POST and only the listed exam methods are accepted', async () => {
   const { request, calls } = setup({ service: { constructor: async () => 'pwned' } });
   assert.equal((await request({ method: 'GET' })).status, 405);

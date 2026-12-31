@@ -1,5 +1,5 @@
-import { getToken } from 'firebase/app-check';
-import { auth, appCheck } from '@/shared/config/firebase';
+import { auth } from '@/shared/config/firebase';
+import { apiHeaders } from '@/shared/utils/apiHeaders';
 
 // Errors keep the callable-style code ("functions/failed-precondition") the pages already check.
 const apiError = (code, message) => Object.assign(new Error(message), { code: `functions/${code}` });
@@ -7,8 +7,7 @@ const apiError = (code, message) => Object.assign(new Error(message), { code: `f
 const call = name => async input => {
   const user = auth.currentUser;
   if (!user) throw apiError('unauthenticated', 'Vui lòng đăng nhập.');
-  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` };
-  if (appCheck) headers['X-Firebase-AppCheck'] = (await getToken(appCheck, false)).token;
+  const headers = await apiHeaders(user);
   let response;
   try {
     response = await fetch(`/api/exam/${name}`, {

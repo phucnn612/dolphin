@@ -19,6 +19,12 @@ export class ApiError extends Error {
 
 const reply = (status, code, message) => ({ status, body: { error: { code, message } } });
 
+/** Who is calling, once both the login and App Check pass. Together: each may have to fetch Google's keys first. */
+export async function identify({ verifyUser, verifyAppCheck }, headers) {
+  const [uid] = await Promise.all([verifyUser(headers.authorization), verifyAppCheck(headers['x-firebase-appcheck'])]);
+  return uid;
+}
+
 /**
  * Pure request handler: no Firebase imports, so the same checks run in tests and on Vercel.
  * Order matters: the caller is identified and App Check passes before any data is read.
@@ -28,8 +34,7 @@ export function createExamHttpHandler({ service, verifyUser, verifyAppCheck, log
     if (method !== 'POST') return reply(405, 'invalid-argument', 'Chỉ nhận yêu cầu POST.');
     if (!METHODS.includes(name)) return reply(404, 'not-found', 'Không có chức năng này.');
     try {
-      const uid = await verifyUser(headers.authorization);
-      await verifyAppCheck(headers['x-firebase-appcheck']);
+      const uid = await identify({ verifyUser, verifyAppCheck }, headers);
       // Together, to save one trip to the database on every call.
       await Promise.all([service.checkMaintenance(), service.rateLimit(uid, CHUNKED.includes(name) ? name : '')]);
       const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};

@@ -7,6 +7,14 @@ import { removeDocument } from '@/features/documents/services/removeDocument';
 
 const DocumentViewer = lazy(() => import('@/features/documents/components/DocumentViewer'));
 const SHOWN = 6;
+// The lists as last read, shown at once on the way back while they are read again. Not for long: links to covers run out.
+const KEEP_MS = 20 * 60000;
+let kept = {};
+const recall = (uid, name) => (kept.uid === uid && Date.now() - kept[name]?.at < KEEP_MS ? kept[name].items : null);
+function keep(uid, name, items) {
+  if (kept.uid !== uid) kept = { uid };
+  kept[name] = { items, at: Date.now() };
+}
 
 function Shelf({ title, to, items, empty, children }) {
   return (
@@ -20,21 +28,26 @@ function Shelf({ title, to, items, empty, children }) {
 }
 
 /** The newest shared exams and documents, at the foot of the home page. */
-export default function HomeShelves() {
-  const [exams, setExams] = useState(null);
-  const [documents, setDocuments] = useState(null);
+export default function HomeShelves({ uid }) {
+  const [exams, setExams] = useState(() => recall(uid, 'exams'));
+  const [documents, setDocuments] = useState(() => recall(uid, 'documents'));
   const [opened, setOpened] = useState(null);
   useEffect(() => {
     let live = true;
-    const show = (request, name, set) => request.then(found => live && set(found[name]), () => live && set({ failed: true }));
+    const show = (request, name, set) => request.then(found => {
+      if (!live) return;
+      keep(uid, name, found[name]);
+      set(found[name]);
+    }, () => live && set(shown => shown || { failed: true }));
     show(listSharedExams({ limit: SHOWN }), 'exams', setExams);
     show(listDocuments({ limit: SHOWN }), 'documents', setDocuments);
     return () => { live = false; };
-  }, []);
+  }, [uid]);
 
-  const change = next => { setDocuments(list => list.map(d => (d.id === next.id ? next : d))); setOpened(next); };
+  const change = next => { kept = {}; setDocuments(list => list.map(d => (d.id === next.id ? next : d))); setOpened(next); };
   const remove = async () => {
     if (!await removeDocument(opened)) return;
+    kept = {};
     setDocuments(list => list.filter(d => d.id !== opened.id));
     setOpened(null);
   };

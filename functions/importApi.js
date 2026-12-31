@@ -1,5 +1,5 @@
 import { ExamError } from './policy.js';
-import { ApiError } from './httpApi.js';
+import { ApiError, identify } from './httpApi.js';
 
 // POST /api/import/<method>: same checks and error shape as the exam API (httpApi.js).
 export const IMPORT_METHODS = ['extractDocument', 'askAssistant'];
@@ -17,8 +17,7 @@ export function createImportHttpHandler({ service, verifyUser, verifyAppCheck, l
     if (method !== 'POST') return reply(405, 'invalid-argument', 'Chỉ nhận yêu cầu POST.');
     if (!IMPORT_METHODS.includes(name)) return reply(404, 'not-found', 'Không có chức năng này.');
     try {
-      const uid = await verifyUser(headers.authorization);
-      await verifyAppCheck(headers['x-firebase-appcheck']);
+      const uid = await identify({ verifyUser, verifyAppCheck }, headers);
       await service.rateLimit(uid, name);
       const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
       return { status: 200, body: await service[name](uid, input) };
