@@ -71,6 +71,7 @@ const delivery=index=>{
 };
 const publicAttempt=a=>({...a,serverNow:Date.now(),watermark:'HS-123 · 000abc',exam:exam.securityLevel==='strict'?delivery(a.page):exam});
 export const getExamInfo=async()=>{const a=read();return {...exam,submissionCount:a?1:0,activeAttempt:a&&!a.submitted?publicAttempt(a):null};};
+export const getExamSettings=async({examIds})=>({settings:Object.fromEntries(examIds.map(id=>[id,{attemptLimit:exam.attemptLimit,reviewSettings:exam.reviewSettings}]))});
 export const startAttempt=async input=>{
   let a=read();
   if(!a)a={attemptId:'attempt-fixture',deadline:Date.now()+300000,userAnswers:{},revision:0,page:0,maxPage:0,cheatCount:0,studentName:'Student A'};

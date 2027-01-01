@@ -41,6 +41,8 @@ export async function downloadImage(url) {
 }
 export const publishExam = call('publishExam');
 export const getExamInfo = call('getExamInfo');
+/** Attempt limit and review settings of up to 100 exams. */
+export const getExamSettings = call('getExamSettings');
 export const startAttempt = call('startAttempt');
 export const saveAnswers = call('saveAnswers');
 export const submitAttempt = call('submitAttempt');
@@ -53,7 +55,8 @@ export const shareExam = call('shareExam');
 export const listSharedExams = call('listSharedExams');
 export const updateExamSettings = call('updateExamSettings');
 export const manageKeys = call('manageKeys');
-export const recalculateSubmission = call('recalculateSubmission');
+/** Up to 25 papers; each result has either a score or an `error`. */
+export const recalculateSubmissions = call('recalculateSubmissions');
 export const reviewIntegrity = call('reviewIntegrity');
 export const createDocument = call('createDocument');
 export const uploadDocumentPart = call('uploadDocumentPart');

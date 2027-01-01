@@ -1,5 +1,7 @@
 import { withTimeout, timestampDate, timestampMillis, mapConcurrent, storageOperation } from '@/shared/utils/runtimeSafety';
 
+const SETTINGS_PER_CALL = 100; // as on the server
+
 // Review/attempt settings per exam from the last visit, shown at once while fresh ones load.
 // Display only: the server checks review access again when a review is opened.
 const configCacheKey = (uid) => `dolphin:exam-configs:${uid}`;
@@ -9,7 +11,7 @@ const readCachedConfigs = (uid) => {
 import { useState, useEffect } from "react";
 import { db } from "@/shared/config/firestore";
 import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore";
-import { getExamInfo, finishExpiredAttempts } from '../services/examApi';
+import { getExamInfo, getExamSettings, finishExpiredAttempts } from '../services/examApi';
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
@@ -125,27 +127,24 @@ export default function StudentDashboard() {
         const visibleSubs = processedSubs.filter(sub => !sub.deletedByStudent);
         if (!active) return;
         setSubmissions(visibleSubs); setLoading(false);
-        // 2. Fetch attempt limits, review settings, and questions for unique exams
-        const uniqueExamIds = [...new Set(rawSubs.map((s) => s.examId))];
+        // 2. Attempt limits and review settings of the exams on screen, many per call: one call per
+        // exam used up the account's rate limit for a long history.
+        const uniqueExamIds = [...new Set(visibleSubs.map((s) => s.examId).filter(Boolean))];
         const configs = {};
-        // Each exam's settings apply as soon as they arrive: one slow exam no longer holds the whole list.
-        const apply = (examId, config) => {
-          configs[examId] = config;
-          if (active) setExamConfigs(prev => ({ ...prev, [examId]: config }));
-        };
-        await mapConcurrent(uniqueExamIds.filter(Boolean), async (examId) => {
+        const groups = Array.from({ length: Math.ceil(uniqueExamIds.length / SETTINGS_PER_CALL) },
+          (_, i) => uniqueExamIds.slice(i * SETTINGS_PER_CALL, (i + 1) * SETTINGS_PER_CALL));
+        await mapConcurrent(groups, async (examIds) => {
           try {
-            const data = await getExamInfo({ examId });
-            if (data?.autoSubmitted && active) setReloadKey(k => k + 1);
-            if (data) {
-              apply(examId, { limit: data.attemptLimit ?? 0, reviewSettings: data.reviewSettings || { mode: 'always' }, attemptCount: rawSubs.filter(sub => sub.examId === examId).length });
+            const { settings } = await getExamSettings({ examIds });
+            for (const examId of examIds) {
+              const data = settings[examId];
+              // The teacher removed the exam: the result stays in history but cannot be retaken.
+              if (data === null) configs[examId] = { removed: true, limit: 1, attemptCount: 1, reviewSettings: { mode: 'never' } };
+              else if (data) configs[examId] = { limit: data.attemptLimit ?? 0, reviewSettings: data.reviewSettings || { mode: 'always' }, attemptCount: rawSubs.filter(sub => sub.examId === examId).length };
             }
+            if (active) setExamConfigs(prev => ({ ...prev, ...configs }));
+            if (active && examIds.some(examId => !configs[examId])) setLoadError('Một số cấu hình đề thi chưa tải được. Điểm đã lưu vẫn được giữ nguyên.');
           } catch (error) {
-            // The teacher removed the exam: the result stays in history but cannot be retaken.
-            if (error?.code === 'functions/not-found') {
-              apply(examId, { removed: true, limit: 1, attemptCount: 1, reviewSettings: { mode: 'never' } });
-              return;
-            }
             console.error('Không tải được cấu hình đề:', error);
             if (active) setLoadError(`Một số cấu hình đề thi chưa tải được${error?.message ? ` (${error.message})` : ''}. Điểm đã lưu vẫn được giữ nguyên.`);
           }

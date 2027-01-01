@@ -30,7 +30,7 @@ const server = await createServer({
     },
     load(id) {
       if(id==='\0ui-db')return mock;
-      if(id==='\0student-service')return 'export const finishExpiredAttempts=async()=>({closed:[]}),getExamInfo=async()=>({});';
+      if(id==='\0student-service')return 'export const finishExpiredAttempts=async()=>({closed:[]}),getExamInfo=async()=>({}),getExamSettings=async()=>({settings:{}});';
     },
     configureServer(vite) {
       vite.middlewares.use('/__ui',async (_req,res)=>{

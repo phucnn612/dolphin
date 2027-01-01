@@ -1,5 +1,5 @@
 import { withTimeout } from '@/shared/utils/runtimeSafety';
-import { recalculateSubmission } from '../services/examApi';
+import { recalculateSubmissions } from '../services/examApi';
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { db } from "@/shared/config/firestore";
@@ -11,6 +11,19 @@ import {
 } from "firebase/firestore";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { formatCount } from '../utils/formatCount';
+
+// Papers go to the server in groups: one call per paper ran into the account's rate limit.
+const PER_CALL = 25; // as on the server
+async function recalculate(ids, apply = false) {
+  const results = new Map();
+  for (let i = 0; i < ids.length; i += PER_CALL) {
+    const part = ids.slice(i, i + PER_CALL);
+    try {
+      for (const result of (await recalculateSubmissions({ submissionIds: part, apply })).results) results.set(result.submissionId, result);
+    } catch (error) { part.forEach(id => results.set(id, { error: error.message })); }
+  }
+  return results;
+}
 
 export default function RecalculateScores() {
   const { currentUser } = useAuth();
@@ -65,11 +78,13 @@ export default function RecalculateScores() {
       // 3. Recalculate each submission
       const changes = [];
       let totalScanned = 0;
+      const recalculated = await recalculate(allSubmissions.map(sub => sub.id));
 
       for (const sub of allSubmissions) {
         totalScanned++;
 
-        const { correctCount: newCorrect, score: newScore, hasMultiple } = await recalculateSubmission({ submissionId: sub.id });
+        const { correctCount: newCorrect, score: newScore, hasMultiple, error } = recalculated.get(sub.id);
+        if (error) throw new Error(error);
 
         const oldScore = sub.score ?? 0;
         const oldCorrect = sub.correctCount ?? 0;
@@ -118,15 +133,14 @@ export default function RecalculateScores() {
     let errors = 0;
     const failed = [];
 
+    const outcome = await recalculate(results.map(r => r.id), true);
     for (const r of results) {
-      try {
-        await recalculateSubmission({ submissionId: r.id, apply: true });
-        updated++;
-      } catch (err) {
-        console.error(`Error updating ${r.id}:`, err);
+      const { error } = outcome.get(r.id);
+      if (error) {
+        console.error(`Error updating ${r.id}:`, error);
         errors++;
         failed.push(r);
-      }
+      } else updated++;
     }
 
     setIsUpdating(false);

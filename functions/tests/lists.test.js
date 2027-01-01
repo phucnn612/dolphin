@@ -21,3 +21,26 @@ test('finding a friend needs both name and ID, and returns no email', async () =
   await assert.rejects(api.findUser('b', { name: 'An', shortId: '9999' }), { code: 'not-found' });
   await assert.rejects(api.findUser('b', { name: '', shortId: '1234' }), { code: 'invalid-argument' });
 });
+
+test('a long history reads the settings of its exams in one call, without titles or questions', async () => {
+  const exam = more => ({ schemaVersion: 2, teacherId: 't', title: 'bí mật', questions: [{}], attemptLimit: 2, reviewSettings: { mode: 'never' }, ...more });
+  const { db } = memoryDb({ 'exams/a': exam(), 'exams/b': exam({ archived: true }), 'exams/old': exam({ schemaVersion: 1 }) });
+  const api = createExamService(db);
+  assert.deepEqual(await api.getExamSettings('s', { examIds: ['a', 'a', 'b', 'gone', 'old'] }),
+    { settings: { a: { attemptLimit: 2, reviewSettings: { mode: 'never' } }, b: null, gone: null } });
+  for (const examIds of [undefined, [], 'a', ['../users'], Array(101).fill('a')])
+    await assert.rejects(api.getExamSettings('s', { examIds }), { code: 'invalid-argument' });
+});
+
+test('papers are recalculated together; one that fails does not stop or expose the others', async () => {
+  const questions = [{ type: 'single', content: 'Câu 1', options: ['A', 'B'], correctAnswer: 1 }];
+  const paper = (key, teacherId = 't') => ({ ['submissions/' + key]: { teacherId, score: 0, correctCount: 0 }, ['submissionSecrets/' + key]: { questions, answers: { 0: 1 } } });
+  const { db, rows } = memoryDb({ ...paper('a'), ...paper('b'), ...paper('other', 'x') });
+  const api = createExamService(db);
+  const { results } = await api.recalculateSubmissions('t', { submissionIds: ['a', 'other', 'gone', 'b'] });
+  assert.deepEqual(results.map(r => [r.submissionId, r.score, !!r.error]), [['a', 10, false], ['other', undefined, true], ['gone', undefined, true], ['b', 10, false]]);
+  assert.equal(rows.get('submissions/a').score, 0, 'a preview writes nothing');
+  await api.recalculateSubmissions('t', { submissionIds: ['a', 'other'], apply: true });
+  assert.deepEqual(['a', 'b', 'other'].map(key => rows.get('submissions/' + key).score), [10, 0, 0]);
+  await assert.rejects(api.recalculateSubmissions('t', { submissionIds: Array(26).fill('a') }), { code: 'invalid-argument' });
+});

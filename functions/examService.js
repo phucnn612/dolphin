@@ -7,7 +7,7 @@ import { identify, alignKeys, keyManager } from './keyManager.js';
 import { sheetQuestions } from './questionTypes.js';
 import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
-import { id, fail, pick, examInfo, publicQuestions, passwordHash, validateQuestions, validateVariants, validateChecks, validatePaper, attemptQuestions, gradeExam, millis, reviewAllowed, authorizeStart, mergeViolations } from './policy.js';
+import { ExamError, id, fail, pick, examInfo, publicQuestions, passwordHash, validateQuestions, validateVariants, validateChecks, validatePaper, attemptQuestions, gradeExam, millis, reviewAllowed, authorizeStart, mergeViolations } from './policy.js';
 import { SESSION, CHECKS } from './monitorConfig.js';
 import { isCheck, deliveredCount, checkResults, finalization } from './checks.js';
 import { sanitizeBehavior, sanitizeEnv, mergeBehavior, detectGap, appendTimeline, violationEntries, alertDocument, attemptRisk, integrityReport, sweepIntegrity } from './integrity.js';
@@ -19,6 +19,12 @@ const LEASE_MS = SESSION.leaseMs;
 const LISTED = ['title', 'duration', 'questionCount', 'createdAt', 'accessType', 'allowedUsers', 'reviewSettings', 'securityLevel', 'isAntiCheat', 'allowMobile', 'hasPassword', 'publicAt'];
 // Short, stable lookup label within one exam. Not an authorization token.
 const traceCode = attemptId => createHash('sha256').update('dolphin:mark:' + attemptId).digest('hex').slice(0, 12).toUpperCase();
+// Exams or papers in one call: a page that shows many of them must not use up the caller's rate limit.
+const SETTINGS_PER_CALL = 100, RECALCULATED_PER_CALL = 25;
+const listOfIds = (list, max) => {
+  if (!Array.isArray(list) || !list.length || list.length > max) fail('invalid-argument', 'Danh sách mã không hợp lệ.');
+  return [...new Set(list.map(id))];
+};
 const NOTABLE = new Set(['v', 'gap', 'takeover']);
 
 /** What a claim did, for the server's own record: first open, same window, return after leaving, or another window. */
@@ -251,6 +257,18 @@ export function createExamService(db, now = Date.now) {
       }
       return { ...examInfo(exam), hasOriginalPaper: !!exam.hasOriginalPaper || !!exam.questions?.[0]?.content?.startsWith('Câu gốc '), submissionCount: state?.count || 0, activeAttempt, autoSubmitted };
     },
+    /** What the student's history shows of each exam. null: removed by the teacher. Left out: not converted yet. */
+    async getExamSettings(uid, { examIds } = {}) {
+      const ids = listOfIds(examIds, SETTINGS_PER_CALL);
+      const found = await db.getAll(...ids.map(key => ref('exams', key)), { fieldMask: ['archived', 'schemaVersion', 'attemptLimit', 'reviewSettings'] });
+      const settings = {};
+      ids.forEach((key, i) => {
+        const exam = found[i].exists ? found[i].data() : null;
+        if (!exam || exam.archived) settings[key] = null;
+        else if (exam.schemaVersion === 2) settings[key] = pick(exam, ['attemptLimit', 'reviewSettings']);
+      });
+      return { settings };
+    },
     async startAttempt(uid, input) {
       const examRef = ref('exams', input.examId), stateRef = ref('attemptStates', stateId(uid, input.examId));
       const newRef = db.collection('attempts').doc();
@@ -470,6 +488,15 @@ export function createExamService(db, now = Date.now) {
         tx.update(examRef, { accessType: settings.accessType, allowedUsers });
       });
       return { updated: true };
+    },
+    /** Several papers in one call. One that fails carries its message and does not stop the others. */
+    async recalculateSubmissions(uid, { submissionIds, apply = false } = {}) {
+      const ids = listOfIds(submissionIds, RECALCULATED_PER_CALL), results = [];
+      for (let i = 0; i < ids.length; i += 5) results.push(...await Promise.all(ids.slice(i, i + 5).map(async submissionId => {
+        try { return { submissionId, ...await this.recalculateSubmission(uid, { submissionId, apply }) }; }
+        catch (error) { return { submissionId, error: error instanceof ExamError ? error.message : 'Chưa tính lại được bài này. Vui lòng thử lại.' }; }
+      })));
+      return { results };
     },
     async recalculateSubmission(uid, { submissionId, apply = false }) {
       const subRef = ref('submissions', submissionId);
